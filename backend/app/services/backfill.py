@@ -52,8 +52,9 @@ BACKFILL_AUTHOR = "backfill-cli"
 
 # Fixed UUID namespace so the same inputs always produce the same batch
 # id (D5): the name joins origin, dataset digest, split digest, model
-# version and seed — the complete identity of the batch.
-_BACKFILL_NAMESPACE = uuid.UUID("5f1e0c9a-7c4b-4a2e-9d3b-1f6a8e2c4d70")
+# version and seed — the complete identity of the batch. Public so
+# operators and tests can recompute the deterministic batch id.
+BACKFILL_NAMESPACE = uuid.UUID("5f1e0c9a-7c4b-4a2e-9d3b-1f6a8e2c4d70")
 
 
 @dataclass(frozen=True)
@@ -100,11 +101,9 @@ def _json_scalar(value: object) -> JsonValue:
 
 
 def _scored_frame(
-    dataset: BackfillDataset, loaded: LoadedModel, *, split: str
+    dataset: BackfillDataset, loaded: LoadedModel
 ) -> tuple[pd.DataFrame, str]:
-    """The frame to score plus its provenance digest (D5)."""
-    if split != "test":
-        raise ValueError("only the frozen test split is supported (--split test)")
+    """The frozen test split to score plus its provenance digest (D5)."""
     result = split_dataset(dataset.frame, loaded.manifest.seed)
     return result.test.sort_values(ID_COLUMN), result.test_meta.ids_sha256
 
@@ -131,8 +130,10 @@ def run_backfill(
     """
     if origin is DataOrigin.PROSPECTIVE:
         raise ValueError("backfill origins are demo_backfill/historical_test only")
+    if split != "test":
+        raise ValueError("only the frozen test split is supported (--split test)")
     frame, source_split_sha256 = (
-        _scored_frame(dataset, loaded, split=split)
+        _scored_frame(dataset, loaded)
         if origin is DataOrigin.HISTORICAL_TEST
         else (dataset.frame.sort_values(ID_COLUMN), dataset.sha256)
     )
@@ -141,7 +142,7 @@ def run_backfill(
             raise ValueError("limit must be at least 1")
         frame = frame.head(limit)
     batch_id = uuid.uuid5(
-        _BACKFILL_NAMESPACE,
+        BACKFILL_NAMESPACE,
         f"predict-flow:backfill:{origin.value}:{dataset.sha256}:"
         f"{source_split_sha256}:{loaded.model_version}:{loaded.manifest.seed}",
     )

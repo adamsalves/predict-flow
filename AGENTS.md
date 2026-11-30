@@ -100,4 +100,4 @@ Cada milestone fecha com uma release tagueada: semver por milestone (M1 → `v0.
 
 ## Contexto local de agentes
 
-O diretório `.kimi-code/` é gitignored e guarda contexto local do projeto (memória entre sessões, notas de trabalho). Nunca commitar. Convenções compartilhadas ficam aqui neste arquivo.
+O diretório `.opencode/` é gitignored e guarda o contexto local do projeto: fluxo de trabalho consolidado (`WORKFLOW.md` — fonte única da ordem e dos números do fluxo por issue), memória entre sessões (`MEMORY.md`) e notas de trabalho. Nunca commitar. Convenções compartilhadas ficam aqui neste arquivo.

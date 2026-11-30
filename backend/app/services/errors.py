@@ -44,6 +44,14 @@ class PredictionNotFoundError(DomainError):
     code = "prediction_not_found"
 
 
+class BackfillAlreadyRunError(DomainError):
+    """The same backfill batch (identical inputs) was already recorded
+    (issue #10, ADR-0014): a retry never duplicates history."""
+
+    status_code = 409
+    code = "backfill_already_run"
+
+
 class InferenceBusyError(DomainError):
     """The inference concurrency limit is saturated (ADR-0012).
 

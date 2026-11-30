@@ -46,6 +46,7 @@ def record_prediction(
     feature_as_of: datetime | None = None,
     outcome_window_start: datetime | None = None,
     outcome_window_end: datetime | None = None,
+    source_split_sha256: str | None = None,
     idempotency_key: str | None = None,
     request_payload_sha256: str | None = None,
     activate: bool = True,
@@ -59,7 +60,8 @@ def record_prediction(
     ``idempotency_key``/``request_payload_sha256`` bind the row to one API
     call (issue #9); a concurrent insert with the same key raises
     ``IntegrityError`` at commit, which the caller resolves into a replay
-    or a conflict.
+    or a conflict. ``source_split_sha256`` carries the batch provenance of
+    backfill rows (issue #10, D5); API rows stay without it.
     """
     becomes_current = activate and customer_id is not None
     if becomes_current:
@@ -91,6 +93,7 @@ def record_prediction(
         feature_as_of=feature_as_of,
         outcome_window_start=outcome_window_start,
         outcome_window_end=outcome_window_end,
+        source_split_sha256=source_split_sha256,
         is_current=becomes_current,
     )
     session.add(prediction)

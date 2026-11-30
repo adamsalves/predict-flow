@@ -147,17 +147,10 @@ def run_backfill(
         f"{source_split_sha256}:{loaded.model_version}:{loaded.manifest.seed}",
     )
     with_churn = int(frame[TARGET].eq("Yes").sum())
-    with session_factory() as session:
-        already = session.scalar(
-            select(ChurnPrediction.id).where(ChurnPrediction.batch_id == batch_id)
-        )
-        if already is not None:
-            raise BackfillAlreadyRunError(
-                f"backfill batch {batch_id} is already recorded"
-                f" ({origin.value}, model {loaded.model_version});"
-                " re-running the same batch would duplicate history"
-            )
     if dry_run:
+        # Inspection never aborts: a dry run reports what *would* be
+        # scored even when the batch is already recorded — only a real
+        # run hits the duplicate guard (ADR-0014).
         return BackfillResult(
             batch_id=batch_id,
             origin=origin,
@@ -168,6 +161,16 @@ def run_backfill(
             with_churn=with_churn,
             dry_run=True,
         )
+    with session_factory() as session:
+        already = session.scalar(
+            select(ChurnPrediction.id).where(ChurnPrediction.batch_id == batch_id)
+        )
+        if already is not None:
+            raise BackfillAlreadyRunError(
+                f"backfill batch {batch_id} is already recorded"
+                f" ({origin.value}, model {loaded.model_version});"
+                " re-running the same batch would duplicate history"
+            )
     score_at = datetime.now(UTC)
     threshold = loaded.manifest.model.threshold.value
     scored = 0

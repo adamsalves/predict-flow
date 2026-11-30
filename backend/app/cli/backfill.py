@@ -17,7 +17,7 @@ from app.db.session import SessionLocal
 from app.models import DataOrigin
 from app.services.backfill import BACKFILL_AUTHOR, BackfillDataset, run_backfill
 from app.services.errors import DomainError
-from app.services.model_loader import load_active_model
+from app.services.model_loader import ModelLoadError, load_active_model
 from training.dataset import DATASET_SHA256, load_dataset
 
 
@@ -57,17 +57,19 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    settings = get_settings()
-    loaded = load_active_model(
-        model_path=Path(settings.MODEL_PATH),
-        model_version=settings.MODEL_VERSION,
-        registry_path=(
-            Path(settings.MODEL_REGISTRY_PATH) if settings.MODEL_REGISTRY_PATH else None
-        ),
-    )
-    dataset = BackfillDataset(frame=load_dataset(), sha256=DATASET_SHA256)
-    origin = DataOrigin(args.origin)
     try:
+        settings = get_settings()
+        loaded = load_active_model(
+            model_path=Path(settings.MODEL_PATH),
+            model_version=settings.MODEL_VERSION,
+            registry_path=(
+                Path(settings.MODEL_REGISTRY_PATH)
+                if settings.MODEL_REGISTRY_PATH
+                else None
+            ),
+        )
+        dataset = BackfillDataset(frame=load_dataset(), sha256=DATASET_SHA256)
+        origin = DataOrigin(args.origin)
         result = run_backfill(
             SessionLocal,
             loaded,
@@ -77,8 +79,8 @@ def main(argv: list[str] | None = None) -> int:
             limit=args.limit,
             dry_run=args.dry_run,
         )
-    except DomainError as exc:
-        print(f"backfill aborted: {str(exc)} (code={exc.code})", file=sys.stderr)
+    except (DomainError, ModelLoadError, ValueError) as exc:
+        print(f"backfill aborted: {str(exc)}", file=sys.stderr)
         return 2
     mode = "dry-run" if result.dry_run else "recorded"
     print(

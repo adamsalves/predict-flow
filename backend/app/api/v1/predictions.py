@@ -1,10 +1,10 @@
-"""Synchronous prediction endpoint (issue #9).
+"""Prediction endpoints (issues #9 and #10).
 
-The route stays thin: validation and the envelope come from the
+The routes stay thin: validation and the envelope come from the
 cross-cutting conventions (#40), the model from the lifespan (#8), the
-concurrency gate from app state, and orchestration from
-``app.services.predict``. Inference runs in the threadpool (``def``,
-ADR-0012) and never touches the event loop.
+concurrency gate from app state, and orchestration from the application
+services. Inference runs in the threadpool (``def``, ADR-0012) and never
+touches the event loop; the listing is read-only.
 """
 
 import uuid
@@ -15,16 +15,19 @@ from pydantic import AfterValidator
 from sqlalchemy.orm import Session
 
 from app.api.errors import COMMON_ERROR_RESPONSES
+from app.api.pagination import page_params
 from app.db.session import get_session
-from app.models import ChurnPrediction, Customer
+from app.models import ChurnPrediction, Customer, DataOrigin
 from app.schemas.errors import ErrorResponse
 from app.schemas.outcome import OutcomePatchRequest
+from app.schemas.pagination import Page, PageParams
 from app.schemas.prediction import (
     OutcomeState,
     PredictionSummary,
     PredictRequest,
     PredictResponse,
 )
+from app.services import prediction_queries
 from app.services.model_loader import LoadedModel
 from app.services.outcomes import apply_outcome
 from app.services.predict import predict
@@ -96,13 +99,13 @@ def create_prediction(
     return result
 
 
-def _summary_from_row(session: Session, row: ChurnPrediction) -> PredictionSummary:
-    """Project the persisted row (with its customer identity) to the API
-    contract shared by the outcome patch and the list endpoint (issue #10)."""
-    customer_id_ext: str | None = None
-    if row.customer_id is not None:
-        customer = session.get_one(Customer, row.customer_id)
-        customer_id_ext = customer.customer_id_ext
+def _summary_from_row(
+    row: ChurnPrediction, customer_id_ext: str | None
+) -> PredictionSummary:
+    """Project the persisted row to the API contract shared by the outcome
+    patch and the list endpoint (issue #10). The caller resolves
+    ``customer_id_ext`` — one lookup for the patch, a batched identity map
+    for the listing (no per-row query)."""
     return PredictionSummary(
         prediction_id=row.id,
         customer_id_ext=customer_id_ext,
@@ -164,4 +167,44 @@ def update_outcome(
         recorded_by=payload.recorded_by,
         observed_at=payload.observed_at,
     )
-    return _summary_from_row(session, row)
+    ext: str | None = None
+    if row.customer_id is not None:
+        ext = session.get_one(Customer, row.customer_id).customer_id_ext
+    return _summary_from_row(row, ext)
+
+
+@router.get("/predictions", response_model=Page[PredictionSummary])
+def list_predictions(
+    session: Annotated[Session, Depends(get_session)],
+    params: Annotated[PageParams, Depends(page_params)],
+    origin: DataOrigin = DataOrigin.PROSPECTIVE,
+    customer_id_ext: str | None = None,
+    model_version: str | None = None,
+    has_outcome: bool | None = None,
+    is_current: bool | None = None,
+) -> Page[PredictionSummary]:
+    """List predictions in stable reverse-chronological order (issue #10, D7).
+
+    The origin defaults to ``prospective`` on the server: demo/backfill
+    rows are only listed when asked for explicitly, and anonymous sandbox
+    predictions are never listed — the identity filter is unconditional.
+    Pagination follows the #40 convention: bounded limit, ``score_at
+    DESC`` with the ``id`` tie-break, so pages never repeat or skip rows.
+    """
+    rows, total, identities = prediction_queries.list_predictions(
+        session,
+        params=params,
+        origin=origin,
+        customer_id_ext=customer_id_ext,
+        model_version=model_version,
+        has_outcome=has_outcome,
+        is_current=is_current,
+    )
+    items = [
+        _summary_from_row(
+            row,
+            identities.get(row.customer_id) if row.customer_id is not None else None,
+        )
+        for row in rows
+    ]
+    return Page(items=items, total=total, limit=params.limit, offset=params.offset)

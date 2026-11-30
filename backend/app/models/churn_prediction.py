@@ -92,6 +92,11 @@ class ChurnPrediction(Base):
             f"factors_schema_digest ~ '{_DIGEST_HEX_PATTERN}'",
             name="factors_schema_digest_hex",
         ),
+        sa.CheckConstraint(
+            f"source_split_sha256 IS NULL"
+            f" OR source_split_sha256 ~ '{_DIGEST_HEX_PATTERN}'",
+            name="source_split_sha256_hex",
+        ),
         # Anti-leakage (ADR-0009): features must not come from the future.
         sa.CheckConstraint(
             "feature_as_of IS NULL OR feature_as_of <= score_at",
@@ -233,6 +238,11 @@ class ChurnPrediction(Base):
     feature_schema_version: Mapped[str] = mapped_column(sa.Text)
     feature_schema_digest: Mapped[str] = mapped_column(sa.Text)
     factors_schema_digest: Mapped[str] = mapped_column(sa.Text)
+    # Split provenance (issue #10, D5): the digest of the customer set the
+    # row was scored from — the frozen test-split digest for
+    # ``historical_test``, the dataset digest for ``demo_backfill``. NULL
+    # for API predictions, which are scored one request at a time.
+    source_split_sha256: Mapped[str | None] = mapped_column(sa.Text)
     data_origin: Mapped[DataOrigin] = mapped_column(data_origin_enum("data_origin"))
     score_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
     feature_as_of: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))

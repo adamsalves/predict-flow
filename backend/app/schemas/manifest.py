@@ -130,6 +130,10 @@ class ModelManifest(BaseModel):  # type: ignore[explicit-any]
     schema_version: str
     model_version: str
     trained_at: str
+    # The split seed is the replay handle of the backfill (issue #10, D4):
+    # scoring the frozen test split again requires the same seed the
+    # training run used, and the document already records it.
+    seed: int
     git: ManifestGit
     dataset: ManifestDataset
     target: ManifestTarget

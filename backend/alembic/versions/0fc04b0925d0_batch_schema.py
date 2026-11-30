@@ -169,6 +169,11 @@ def upgrade() -> None:
     # (issue #10) never recorded one. In an empty database the SELECT
     # inserts zero rows (idempotent by construction).
     #
+    # A pre-revision run that crashed mid-run left only its partial
+    # rows: they reconcile as completed with the partial count — the
+    # only honest reading of rows that exist (real status recording
+    # starts here).
+    #
     # A batch_id spans a single (model_version, data_origin) by
     # construction: the backfill CLI segregates batches per origin (issue
     # #10) and one run scores with one model version. Grouping by all

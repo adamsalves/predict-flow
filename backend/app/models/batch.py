@@ -48,8 +48,12 @@ class Batch(Base):
         sa.Integer, server_default=sa.text("0")
     )
     failed_items: Mapped[int] = mapped_column(sa.Integer, server_default=sa.text("0"))
-    # Digest of the scored payload (the customer set, issue #18 D2). NULL
-    # for the reconciled backfill batch: the CLI predates digest
+    # Digest of the backfill's source split (issue #18 D2): for
+    # historical_test, the sorted customer-ID set's digest
+    # (test_meta.ids_sha256); for demo_backfill, the dataset file's
+    # digest — the scored set is that file's content sorted by id. The
+    # canonical batch payload digest arrives with the scoring batches.
+    # NULL for the reconciled backfill batch: the CLI predates digest
     # recording, so the honest value is the absence of a record — not a
     # fabricated hash.
     payload_digest: Mapped[str | None] = mapped_column(sa.Text)

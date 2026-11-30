@@ -164,13 +164,20 @@ Popula a jornada local com o histórico rotulado do Telco, executado no venv do 
 - **Origem explícita (D6/ADR-0006)**: `--origin historical_test` (default — pontua somente o split de teste congelado, `--split test`) ou `demo_backfill` (dataset inteiro, demonstração). Nunca `prospective` — o backfill é histórico rotulado, nunca produção.
 - **Proveniência (D5)**: cada linha recebe `source_split_sha256` (digest do split pontuado — o mesmo congelado no manifesto quando modelo e dataset são os do treino) e `batch_id` determinístico (UUID5 de origem + dataset + split + modelo + seed). Re-execução do mesmo lote aborta com mensagem clara, sem duplicar (ADR-0014).
 - **Outcome histórico (D6)**: `actual_churn` vem do rótulo `Churn`, `outcome_origin` é derivado da predição, `recorded_by="backfill-cli"` e `outcome_observed_at=NULL` (o Telco não tem momento do evento). O negativo histórico é gravável e nunca promovível — e o GET default o exclui dos KPIs (D7).
-- **`--limit N`** pontua as N primeiras em ordem de `customerID`; **`--dry-run`** imprime o que seria pontuado sem persistir nada. Um lote parcial marca o batch como executado — para variar o recorte depois, é preciso limpar o lote (a tabela de batches é a #18).
+- **`--limit N`** pontua as N primeiras em ordem de `customerID`; **`--dry-run`** imprime o que seria pontuado sem persistir nada (funciona mesmo com o lote já gravado — é ferramenta de inspeção, não marca nem verifica o batch). Um **lote parcial** (`--limit`) ou um **run interrompido** no meio marca o batch como executado: o retry do mesmo lote aborta — para variar o recorte depois, é preciso limpar o lote (a tabela de batches é a #18).
+- No monorepo, o CLI roda da **raiz** com `PYTHONPATH=backend` (o pacote `app` vive em `backend/`, o `training` na raiz) e `MODEL_PATH=models` (o default `/models` é o volume do Docker):
 
 ```bash
-cd backend
-DATABASE_URL=postgresql+psycopg://... python -m app.cli.backfill --origin historical_test --dry-run
-DATABASE_URL=postgresql+psycopg://... python -m app.cli.backfill --origin historical_test
-DATABASE_URL=postgresql+psycopg://... python -m app.cli.backfill --origin demo_backfill --limit 200
+cd <raiz do monorepo>
+PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
+  DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
+  python -m app.cli.backfill --origin historical_test --dry-run
+PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
+  DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
+  python -m app.cli.backfill --origin historical_test
+PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
+  DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
+  python -m app.cli.backfill --origin demo_backfill --limit 200
 ```
 
 ## Testes

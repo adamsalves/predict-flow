@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.models import ChurnPrediction, Customer, DataOrigin
 from app.schemas.pagination import PageParams
 from app.services.backfill import (
-    BACKFILL_AUTHOR,
     BACKFILL_NAMESPACE,
     BackfillDataset,
     run_backfill,
@@ -161,7 +160,9 @@ def test_historical_test_scores_only_the_frozen_test_split(
         assert row.model_version == "v1"
         assert row.source_split_sha256 == split.test_meta.ids_sha256
         assert row.is_current is True
-        assert row.outcome_recorded_by == BACKFILL_AUTHOR
+        # Literal, not the imported constant: a tautological assertion
+        # would survive an author swap in the service.
+        assert row.outcome_recorded_by == "backfill-cli"
         assert row.outcome_observed_at is None  # Telco has no event moment
         assert row.outcome_version == 1
         # the persisted outcome mirrors the dataset label, never guessed
@@ -202,13 +203,22 @@ def test_batch_id_is_deterministic_across_dry_runs(
     """The same inputs always resolve to the same batch id (D5); a dry run
     persists nothing, so repeating it never aborts."""
     dataset = _dataset("det")
-    kwargs: dict[str, object] = {
-        "origin": DataOrigin.HISTORICAL_TEST,
-        "limit": 2,
-        "dry_run": True,
-    }
-    first = run_backfill(backfill_sessions, backfill_model, dataset, **kwargs)  # type: ignore[arg-type]
-    second = run_backfill(backfill_sessions, backfill_model, dataset, **kwargs)  # type: ignore[arg-type]
+    first = run_backfill(
+        backfill_sessions,
+        backfill_model,
+        dataset,
+        origin=DataOrigin.HISTORICAL_TEST,
+        limit=2,
+        dry_run=True,
+    )
+    second = run_backfill(
+        backfill_sessions,
+        backfill_model,
+        dataset,
+        origin=DataOrigin.HISTORICAL_TEST,
+        limit=2,
+        dry_run=True,
+    )
     assert first.batch_id == second.batch_id
     assert _batch_rows(backfill_sessions, first.batch_id) == []
     assert first.scored == 2 and first.dry_run is True
@@ -241,6 +251,18 @@ def test_rerun_of_same_batch_aborts_without_duplicates(
         )
     assert str(first.batch_id) in str(excinfo.value)
     assert len(_batch_rows(backfill_sessions, first.batch_id)) == 3
+    # a dry run remains an inspection tool after the batch is recorded:
+    # it reports what would be scored and never hits the duplicate guard
+    inspection = run_backfill(
+        backfill_sessions,
+        backfill_model,
+        dataset,
+        origin=DataOrigin.HISTORICAL_TEST,
+        limit=5,
+        dry_run=True,
+    )
+    assert inspection.batch_id == first.batch_id
+    assert inspection.scored == 5 and inspection.dry_run is True
 
 
 def test_limit_takes_first_n_in_customer_id_order(

@@ -245,6 +245,11 @@ def run_backfill(
         # reference it — the run cannot complete without its registry row.
         assert batch is not None
         batch.status = BatchStatus.COMPLETED
+        # Backfill has no per-item failure mode (any row error aborts the
+        # run), so a completed batch scored everything it reports: the
+        # counts are equal and a stale total from a reused crashed row
+        # (zero predictions, different limit) is repaired here.
+        batch.total_items = scored
         batch.processed_items = scored
         batch.finished_at = datetime.now(UTC)
         session.commit()

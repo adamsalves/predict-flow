@@ -149,7 +149,7 @@ Histórico paginado das predições, para worklist e conferência de outcomes:
 
 - **Default server-side (ADR-0006)**: sem parâmetros, a listagem traz **somente** predições `prospective` com identidade — linhas de `demo_backfill`/`historical_test` e predições anônimas (sandbox, `customer_id` nulo) nunca aparecem por default, mesmo com filtros que casariam. Origens explícitas listam sob pedido: `?origin=historical_test` ou `?origin=demo_backfill`.
 - **Paginação estável (#40)**: `limit` (1–100, default 20) e `offset`; ordenação `score_at DESC` com tiebreak por `id` — páginas nunca repetem nem pulam linha sob empates. Fora da faixa → **422** no envelope comum.
-- **Filtros**: `customer_id_ext` (trim aplicado), `model_version`, `has_outcome` (`true` = somente com outcome gravado; `false` = somente censuradas) e `is_current` (projeção atual por cliente/origem).
+- **Filtros**: `customer_id_ext` (trim aplicado), `model_version`, `has_outcome` (`true` = somente com outcome gravado; `false` = somente sem outcome gravado — censuradas ou ainda em observação; a censura formal com `censored_at` chega na #18) e `is_current` (projeção atual por cliente/origem).
 - **Resposta**: `Page[PredictionSummary]` — `total`/`limit`/`offset` + itens com o `outcome` completo, incluindo `outcome_version` (o handle do próximo PATCH). `outcome_observed_at` é sempre reportado em UTC.
 
 ```bash

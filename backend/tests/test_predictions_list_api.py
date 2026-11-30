@@ -290,15 +290,20 @@ def test_model_version_filter(predict_client: TestClient, seeder: _Seeder) -> No
     )
     new = seeder.add(customer_id_ext=f"b-{seeder.marker}")
     assert _page_ids(_list(predict_client, model_version=seeder.marker)) == [str(new)]
+    assert _page_ids(_list(predict_client, model_version=f"  {seeder.marker}  ")) == [
+        str(new)
+    ]  # text filters are trimmed like the recorded values they match
     assert _page_ids(
         _list(predict_client, model_version=f"{seeder.marker}-old")
     ) == [str(old)]
 
 
-def test_has_outcome_filter_separates_scored_from_censored(
+def test_has_outcome_filter_separates_scored_from_unscored(
     predict_client: TestClient, seeder: _Seeder
 ) -> None:
-    """Censored (no outcome) stays distinct from a recorded value (ADR-0005)."""
+    """No recorded outcome stays distinct from a recorded value (ADR-0005):
+    ``actual_churn IS NULL`` covers both censored and still-observing rows —
+    formal ``censored_at`` gets its writer with #18."""
     scored = seeder.add(customer_id_ext=f"a-{seeder.marker}", actual_churn=True)
     censored = seeder.add(customer_id_ext=f"b-{seeder.marker}")
     scored_page = _list(
@@ -346,3 +351,14 @@ def test_openapi_declares_the_list_route(predict_client: TestClient) -> None:
         "has_outcome",
         "is_current",
     }
+    origin_param = next(
+        parameter
+        for parameter in listing["parameters"]
+        if parameter["name"] == "origin" and parameter["in"] == "query"
+    )
+    origin_reference: str = origin_param["schema"]["$ref"]
+    origin_schema = spec["components"]["schemas"][
+        origin_reference.rsplit("/", 1)[-1]
+    ]
+    assert origin_schema["enum"] == [member.value for member in DataOrigin]
+    assert origin_param["schema"]["default"] == DataOrigin.PROSPECTIVE.value

@@ -27,7 +27,14 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import select
 
-from app.models import ChurnPrediction, DataOrigin, JsonValue
+from app.models import (
+    Batch,
+    BatchKind,
+    BatchStatus,
+    ChurnPrediction,
+    DataOrigin,
+    JsonValue,
+)
 from app.schemas.explanation import factors_schema_digest
 from app.schemas.features import (
     FEATURE_NAMES,
@@ -126,7 +133,10 @@ def run_backfill(
     ``demo_backfill`` scores the whole dataset as a demonstration. A
     re-run with the same inputs resolves to the same deterministic
     ``batch_id`` and aborts instead of duplicating history (ADR-0014).
-    A dry run returns what *would* be scored and persists nothing.
+    A dry run returns what *would* be scored and persists nothing. A real
+    run also registers the batch in ``batches`` (issue #18): born
+    ``pending`` before the first prediction, ``completed`` only after
+    every row committed — a crashed run never reports a fake completion.
     """
     if origin is DataOrigin.PROSPECTIVE:
         raise ValueError("backfill origins are demo_backfill/historical_test only")
@@ -172,6 +182,26 @@ def run_backfill(
                 " re-running the same batch would duplicate history"
             )
     score_at = datetime.now(UTC)
+    # The batch row is the registry the FK demands (issue #18): born
+    # ``pending`` before any prediction exists and only ``completed`` after
+    # the whole run committed — a crash mid-run leaves the row pending
+    # with zero processed items, never a fake completion. A row from a
+    # crashed zero-score run is reused, not re-created (deterministic id).
+    with session_factory() as session:
+        if session.get(Batch, batch_id) is None:
+            session.add(
+                Batch(
+                    id=batch_id,
+                    kind=BatchKind.BACKFILL,
+                    model_version=loaded.model_version,
+                    data_origin=origin,
+                    status=BatchStatus.PENDING,
+                    total_items=len(frame),
+                    payload_digest=source_split_sha256,
+                    started_at=score_at,
+                )
+            )
+            session.commit()
     threshold = loaded.manifest.model.threshold.value
     scored = 0
     for customer_id_ext, row in frame.iterrows():
@@ -209,6 +239,20 @@ def run_backfill(
                 recorded_by=BACKFILL_AUTHOR,
             )
         scored += 1
+    with session_factory() as session:
+        batch = session.get(Batch, batch_id)
+        # RESTRICT keeps the row alive while the predictions just committed
+        # reference it — the run cannot complete without its registry row.
+        assert batch is not None
+        batch.status = BatchStatus.COMPLETED
+        # Backfill has no per-item failure mode (any row error aborts the
+        # run), so a completed batch scored everything it reports: the
+        # counts are equal and a stale total from a reused crashed row
+        # (zero predictions, different limit) is repaired here.
+        batch.total_items = scored
+        batch.processed_items = scored
+        batch.finished_at = datetime.now(UTC)
+        session.commit()
     return BackfillResult(
         batch_id=batch_id,
         origin=origin,

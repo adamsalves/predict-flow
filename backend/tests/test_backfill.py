@@ -18,7 +18,14 @@ import sqlalchemy as sa
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.models import ChurnPrediction, Customer, DataOrigin
+from app.models import (
+    Batch,
+    BatchKind,
+    BatchStatus,
+    ChurnPrediction,
+    Customer,
+    DataOrigin,
+)
 from app.schemas.pagination import PageParams
 from app.services.backfill import (
     BACKFILL_NAMESPACE,
@@ -73,6 +80,8 @@ def backfill_batches(migrated_db_url: str) -> Iterator[list[uuid.UUID]]:
                             ChurnPrediction.batch_id.in_(batches)
                         )
                     )
+                    # Registry rows go after the predictions they anchor.
+                    session.execute(sa.delete(Batch).where(Batch.id.in_(batches)))
                     if customer_ids:
                         session.execute(
                             sa.delete(Customer).where(Customer.id.in_(customer_ids))
@@ -396,3 +405,95 @@ def test_source_split_column_and_check_in_the_catalog(
         with backfill_sessions() as session:
             session.add(malformed)
             session.commit()
+
+
+def _batch_registry_row(maker: sessionmaker[Session], batch_id: uuid.UUID) -> Batch:
+    with maker() as session:
+        row = session.get(Batch, batch_id)
+        assert row is not None
+        return row
+
+
+def test_backfill_registers_completed_batch_row(
+    backfill_model: LoadedModel,
+    backfill_sessions: sessionmaker[Session],
+    backfill_batches: list[uuid.UUID],
+) -> None:
+    """The FK demands the registry row (issue #18): born pending, it is
+    completed with the run's honest counts only after every row
+    committed — and a dry run persists nothing at all."""
+    dataset = _dataset("registry")
+    inspection = run_backfill(
+        backfill_sessions,
+        backfill_model,
+        dataset,
+        origin=DataOrigin.HISTORICAL_TEST,
+        limit=2,
+        dry_run=True,
+    )
+    with backfill_sessions() as session:
+        assert session.get(Batch, inspection.batch_id) is None
+    result = run_backfill(
+        backfill_sessions,
+        backfill_model,
+        dataset,
+        origin=DataOrigin.HISTORICAL_TEST,
+        limit=2,
+    )
+    backfill_batches.append(result.batch_id)
+    row = _batch_registry_row(backfill_sessions, result.batch_id)
+    assert row.kind is BatchKind.BACKFILL
+    assert row.status is BatchStatus.COMPLETED
+    assert row.model_version == "v1"
+    assert row.data_origin is DataOrigin.HISTORICAL_TEST
+    assert row.total_items == 2 and row.processed_items == 2
+    assert row.failed_items == 0
+    split = split_dataset(dataset.frame, TEST_SEED)
+    # The scored payload's digest (the frozen test split's customer set).
+    assert row.payload_digest == split.test_meta.ids_sha256
+    assert row.started_at is not None and row.finished_at is not None
+    assert row.finished_at >= row.started_at
+
+
+def test_pending_registry_row_from_crashed_run_is_reused(
+    backfill_model: LoadedModel,
+    backfill_sessions: sessionmaker[Session],
+    backfill_batches: list[uuid.UUID],
+) -> None:
+    """A crash between the registry row and the first prediction leaves a
+    ``pending`` row with zero predictions: a retry reuses it instead of
+    breaking the PK on the deterministic id (the rerun guard only aborts
+    once predictions exist) — and completion repairs a stale count."""
+    dataset = _dataset("crashed")
+    split = split_dataset(dataset.frame, TEST_SEED)
+    batch_id = _expected_batch_id(
+        backfill_model, dataset, DataOrigin.HISTORICAL_TEST, split.test_meta.ids_sha256
+    )
+    with backfill_sessions() as session:
+        session.add(
+            Batch(
+                id=batch_id,
+                kind=BatchKind.BACKFILL,
+                model_version="v1",
+                data_origin=DataOrigin.HISTORICAL_TEST,
+                status=BatchStatus.PENDING,
+                total_items=99,  # stale count from the crashed attempt
+                # A real crashed row already knew the payload digest: the
+                # creation happens with the run's identity in hand.
+                payload_digest=split.test_meta.ids_sha256,
+            )
+        )
+        session.commit()
+    result = run_backfill(
+        backfill_sessions,
+        backfill_model,
+        dataset,
+        origin=DataOrigin.HISTORICAL_TEST,
+        limit=3,
+    )
+    backfill_batches.append(result.batch_id)
+    assert result.batch_id == batch_id
+    row = _batch_registry_row(backfill_sessions, batch_id)
+    assert row.status is BatchStatus.COMPLETED
+    assert row.total_items == 3 and row.processed_items == 3
+    assert row.payload_digest == split.test_meta.ids_sha256

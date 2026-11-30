@@ -15,9 +15,9 @@ dataset cannot support (``feature_as_of``, outcome observation moments)
 stay NULL and that limitation is explicit — historical labels are never
 promoted to mature prospective outcomes.
 
-FK behavior: ``customer_id`` is ``ON DELETE RESTRICT`` — prediction history
-blocks identity deletion. ``batch_id`` stays a plain UUID until the batch
-table lands with issue #18.
+FK behavior: ``customer_id`` and ``batch_id`` are ``ON DELETE RESTRICT`` —
+prediction history blocks identity deletion and keeps its batch
+referencable (issue #18).
 
 Deliberate leniencies: ``risk_band`` is the provisional binary band tied to
 the provisional threshold (the final decision policy is issue #11,
@@ -34,12 +34,18 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, DataOrigin, JsonValue, data_origin_enum
+from app.models.base import (
+    Base,
+    DataOrigin,
+    JsonValue,
+    data_origin_enum,
+)
 
 # Payloads are auditable snapshots, not blobs: objects only, bounded size.
 _MAX_PAYLOAD_BYTES = 16384
@@ -213,6 +219,17 @@ class ChurnPrediction(Base):
             "id",
             postgresql_where=sa.text("is_current"),
         ),
+        # Exposure worklist (issue #18, D6): current customer-bound
+        # predictions ranked by probability × monthly charges. DESC puts
+        # NULLs first by default — the explicit NULLS LAST keeps a
+        # prediction without the feature from jumping to the top.
+        sa.Index(
+            "ix_churn_predictions_exposure",
+            "data_origin",
+            sa.text("(churn_probability * monthly_charges) DESC NULLS LAST"),
+            "id",
+            postgresql_where=sa.text("is_current AND customer_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -221,7 +238,9 @@ class ChurnPrediction(Base):
     customer_id: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("customers.id", ondelete="RESTRICT")
     )
-    batch_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("batches.id", ondelete="RESTRICT")
+    )
     # Idempotency (ADR-0014, issue #9): the API key handed by the client for
     # this exact operation, bound to a canonical payload hash. NULL only for
     # rows written outside the idempotent API path (backfill, batch #18).
@@ -245,6 +264,17 @@ class ChurnPrediction(Base):
     source_split_sha256: Mapped[str | None] = mapped_column(sa.Text)
     data_origin: Mapped[DataOrigin] = mapped_column(data_origin_enum("data_origin"))
     score_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    # Exposure feature (issue #18, D5): generated from the row's stored
+    # snapshot — the truth at scoring time, never re-derived from later
+    # edits. NUMERIC without fixed precision (exactness; the Telco
+    # MonthlyCharges carries 2 decimals); a snapshot without the feature
+    # stays NULL. The expression is identical to the migration's.
+    monthly_charges: Mapped[Decimal | None] = mapped_column(
+        sa.Numeric,
+        sa.Computed(
+            "((feature_snapshot ->> 'MonthlyCharges')::numeric)", persisted=True
+        ),
+    )
     feature_as_of: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     outcome_window_start: Mapped[datetime | None] = mapped_column(
         sa.DateTime(timezone=True)

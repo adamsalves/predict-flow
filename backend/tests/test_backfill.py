@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.models import ChurnPrediction, Customer, DataOrigin
+from app.models import Batch, ChurnPrediction, Customer, DataOrigin
 from app.schemas.pagination import PageParams
 from app.services.backfill import (
     BACKFILL_NAMESPACE,
@@ -73,6 +73,8 @@ def backfill_batches(migrated_db_url: str) -> Iterator[list[uuid.UUID]]:
                             ChurnPrediction.batch_id.in_(batches)
                         )
                     )
+                    # Registry rows go after the predictions they anchor.
+                    session.execute(sa.delete(Batch).where(Batch.id.in_(batches)))
                     if customer_ids:
                         session.execute(
                             sa.delete(Customer).where(Customer.id.in_(customer_ids))

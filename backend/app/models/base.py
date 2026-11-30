@@ -26,19 +26,44 @@ class DataOrigin(StrEnum):
     PROSPECTIVE = "prospective"
 
 
-def data_origin_enum(column: str) -> sa.Enum:
+class BatchKind(StrEnum):
+    """Batch mechanism (issue #18): how the run was produced."""
+
+    BACKFILL = "backfill"
+    SCORING = "scoring"
+
+
+class BatchStatus(StrEnum):
+    """Batch lifecycle (issue #18): pending → scoring → completed|failed."""
+
+    PENDING = "pending"
+    SCORING = "scoring"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class BatchItemStatus(StrEnum):
+    """Per-customer item lifecycle inside a batch ledger (issue #18)."""
+
+    PENDING = "pending"
+    SCORED = "scored"
+    FAILED = "failed"
+
+
+def domain_enum(members: type[StrEnum], column: str) -> sa.Enum:
     """VARCHAR-backed enum with a CHECK constraint (no PG enum type).
 
     A fresh instance per column, named after it, keeps CHECK constraint
-    names unique per table (``churn_predictions`` has two origin columns).
-    Values (not member names) are stored so SQL filters match ADR-0006
-    literals such as 'prospective'.
+    names unique per table (``batches`` carries three enum columns and
+    ``churn_predictions`` two origin columns). Values (not member names)
+    are stored so SQL filters match ADR-0006 literals such as
+    'prospective'.
     """
     return sa.Enum(
-        DataOrigin,
+        members,
         native_enum=False,
         validate_strings=True,
-        values_callable=lambda members: [member.value for member in members],
+        values_callable=lambda enum_cls: [member.value for member in enum_cls],
         # SQLAlchemy 1.4+ defaults create_constraint to False: without this
         # the CHECK exists only in Python and the database would accept any
         # string — constraints in the database are the final protection
@@ -47,6 +72,11 @@ def data_origin_enum(column: str) -> sa.Enum:
         name=column,
         length=20,
     )
+
+
+def data_origin_enum(column: str) -> sa.Enum:
+    """``DataOrigin`` enum for the column named ``column`` (ADR-0006)."""
+    return domain_enum(DataOrigin, column)
 
 
 class Base(DeclarativeBase):

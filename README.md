@@ -143,6 +143,20 @@ curl -X PATCH http://127.0.0.1:8000/api/v1/predictions/<prediction_id>/outcome \
   -d '{"actual_churn": true, "observed_at": "2026-03-01T12:00:00Z", "expected_version": 0, "recorded_by": "analyst-a"}'
 ```
 
+## Listagem: `GET /api/v1/predictions` (issue #10)
+
+Histórico paginado das predições, para worklist e conferência de outcomes:
+
+- **Default server-side (ADR-0006)**: sem parâmetros, a listagem traz **somente** predições `prospective` com identidade — linhas de `demo_backfill`/`historical_test` e predições anônimas (sandbox, `customer_id` nulo) nunca aparecem por default, mesmo com filtros que casariam. Origens explícitas listam sob pedido: `?origin=historical_test` ou `?origin=demo_backfill`.
+- **Paginação estável (#40)**: `limit` (1–100, default 20) e `offset`; ordenação `score_at DESC` com tiebreak por `id` — páginas nunca repetem nem pulam linha sob empates. Fora da faixa → **422** no envelope comum.
+- **Filtros**: `customer_id_ext` (trim aplicado), `model_version`, `has_outcome` (`true` = somente com outcome gravado; `false` = somente censuradas) e `is_current` (projeção atual por cliente/origem).
+- **Resposta**: `Page[PredictionSummary]` — `total`/`limit`/`offset` + itens com o `outcome` completo, incluindo `outcome_version` (o handle do próximo PATCH). `outcome_observed_at` é sempre reportado em UTC.
+
+```bash
+curl 'http://127.0.0.1:8000/api/v1/predictions?limit=20&offset=0'
+curl 'http://127.0.0.1:8000/api/v1/predictions?origin=historical_test'  # backfill, sob pedido explícito
+```
+
 ## Testes
 
 Com Python 3.12+:

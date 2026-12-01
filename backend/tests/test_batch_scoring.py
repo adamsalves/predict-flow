@@ -7,8 +7,12 @@ touches a dataset or the network (ADR-0016: acquisition is the
 caller's job). Rows are cleaned up in FK order after each test.
 """
 
+import hashlib
+import json
+import threading
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -33,14 +37,16 @@ from app.models import (
 )
 from app.schemas.explanation import factors_schema_digest
 from app.schemas.features import feature_schema_digest
+from app.services import batch_scoring
 from app.services.batch_scoring import (
     SCORING_NAMESPACE,
     BatchCandidate,
+    BatchReport,
     batch_payload_digest,
     run_scoring_batch,
 )
 from app.services.customers import register_customer
-from app.services.errors import BatchConflictError
+from app.services.errors import BatchConflictError, ConcurrencyConflictError
 from app.services.model_loader import LoadedModel, load_active_model
 from app.services.predictions import record_prediction
 from app.services.scoring import score_customer
@@ -589,6 +595,40 @@ def test_item_count_and_failure_parity_checks_are_enforced(
         engine.dispose()
 
 
+def test_payload_digest_is_the_versioned_canonical_form() -> None:
+    """The digest pins the versioned canonical payload shape: the expected
+    hex is rebuilt independently, so a dropped field, a reordered set or
+    an unsorted universe moves the digest and fails here."""
+    digest = batch_payload_digest(
+        origin=ORIGIN, model_version="v1", customer_ids=["b", "a"]
+    )
+    payload = {
+        "customer_ids": ["a", "b"],  # sorted: candidate order never moves it
+        "hash_version": 1,
+        "model_version": "v1",
+        "origin": "prospective",
+    }
+    canonical = json.dumps(payload, separators=(",", ":"), sort_keys=True)
+    assert digest == hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    # any semantic difference — universe, version or origin — moves it
+    assert (
+        batch_payload_digest(origin=ORIGIN, model_version="v1", customer_ids=["a"])
+        != digest
+    )
+    assert (
+        batch_payload_digest(origin=ORIGIN, model_version="v2", customer_ids=["a", "b"])
+        != digest
+    )
+    assert (
+        batch_payload_digest(
+            origin=DataOrigin.HISTORICAL_TEST,
+            model_version="v1",
+            customer_ids=["a", "b"],
+        )
+        != digest
+    )
+
+
 def test_score_customer_uses_the_manifest_threshold(batch_model: LoadedModel) -> None:
     """Criterion 9: one scoring path — probability in range, threshold
     straight from the manifest, band derived from the pair, explanation
@@ -679,3 +719,210 @@ def test_non_prospective_batch_receives_no_outcome_window(
         assert prediction is not None
         assert prediction.outcome_window_start is None
         assert prediction.outcome_window_end is None
+
+
+def test_resume_scores_only_the_retryable_items(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A resume re-scores exactly the pending/failed ledger items: a
+    scored item keeps its committed row without re-running the scorer.
+    The deterministic item key makes a re-scored row a self-heal no-op,
+    but the wasted scoring work is observable — and here it is none."""
+    entries = _registered(batch_sessions, ["scope-000", "scope-001"])
+    candidates = [
+        _candidate(ext, cid, gender="Male" if ext == "scope-000" else "Female")
+        for ext, cid in entries
+    ]
+    original_proba = LoadedModel.predict_proba
+
+    def failing(self: LoadedModel, features: Mapping[str, object]) -> float:
+        if features.get("gender") == "Male":
+            raise ValueError("injected scoring failure")
+        return original_proba(self, features)
+
+    monkeypatch.setattr(LoadedModel, "predict_proba", failing)
+    first = run_scoring_batch(
+        batch_sessions, batch_model, candidates, origin=ORIGIN, batch_key="scope"
+    )
+    batch_cleanup.append(first.batch_id)
+    monkeypatch.undo()
+    assert first.status is BatchStatus.FAILED
+
+    calls: list[str] = []
+
+    def counting(self: LoadedModel, features: Mapping[str, object]) -> float:
+        calls.append(str(features.get("gender")))
+        return original_proba(self, features)
+
+    monkeypatch.setattr(LoadedModel, "predict_proba", counting)
+    final = run_scoring_batch(
+        batch_sessions, batch_model, candidates, origin=ORIGIN, batch_key="scope"
+    )
+    monkeypatch.undo()
+    assert final.status is BatchStatus.COMPLETED
+    # the failed item re-scored (its gender marker); the scored one did
+    # not — its row was reused untouched
+    assert calls == ["Male"]
+
+
+def test_activation_never_touches_other_origins(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+) -> None:
+    """A batch's activation is scoped to its own (customer, origin): a
+    current prediction of the SAME customer in another origin keeps the
+    marker (ADR-0006 — origins are explicit and never mixed; ADR-0015 —
+    the scored history stays intact). Mutant M19: without the
+    ``data_origin`` filter in the deactivation UPDATE, the batch steals
+    the current marker from the historical row."""
+    ext, cid = _registered(batch_sessions, ["xorigin-000"])[0]
+    with batch_sessions() as session:
+        prior = record_prediction(
+            session,
+            customer_id=cid,
+            batch_id=None,
+            model_version="v1",
+            churn_probability=0.5,
+            decision_threshold=0.5,
+            risk_band="high",
+            factors={},
+            feature_snapshot={},
+            feature_schema_version="1",
+            feature_schema_digest=feature_schema_digest(),
+            factors_schema_digest=factors_schema_digest(),
+            data_origin=DataOrigin.HISTORICAL_TEST,
+            score_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    result = run_scoring_batch(
+        batch_sessions,
+        batch_model,
+        [_candidate(ext, cid)],
+        origin=ORIGIN,
+        batch_key="xorigin",
+    )
+    batch_cleanup.append(result.batch_id)
+    assert result.status is BatchStatus.COMPLETED
+    assert result.activated == 1
+    # the historical current row is reloaded and still current
+    with batch_sessions() as session:
+        historical = session.get(ChurnPrediction, prior.id)
+        assert historical is not None
+        assert historical.is_current is True
+    # the new prospective current anchors to this batch
+    for _, prediction in _ledger(batch_sessions, result.batch_id):
+        assert prediction is not None
+        assert prediction.is_current is True
+        assert prediction.batch_id == result.batch_id
+
+
+def test_concurrent_batches_arbitrated_by_the_current_constraint(
+    migrated_db_url: str,
+    batch_model: LoadedModel,
+    batch_cleanup: list[uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Criterion 6a: two batches racing to activate the same customer —
+    the partial unique index arbitrates, the loser conflicts and its
+    batch never reports completion; both predictions stay in history."""
+    engine = create_engine(migrated_db_url)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    try:
+        ext, cid = _registered(factory, ["race-000"])[0]
+        candidate = _candidate(ext, cid)
+        batch_ids = [_expected_batch_id("v1", key) for key in ("race-a", "race-b")]
+        batch_cleanup.extend(batch_ids)
+        barrier = threading.Barrier(2)
+        real_activate = batch_scoring._activate
+
+        def barrier_activate(
+            session: Session, origin: DataOrigin, items: Sequence[BatchItem]
+        ) -> None:
+            # Rendezvous inside both activation transactions, before the
+            # UPDATE that inserts into the partial unique index (lesson
+            # from #55/#56: the conflicting statement must run after the
+            # barrier, or the index wait deadlocks against it).
+            barrier.wait(timeout=10)
+            real_activate(session, origin, items)
+
+        monkeypatch.setattr(
+            "app.services.batch_scoring._activate", barrier_activate
+        )
+
+        def run(key: str) -> object:
+            return run_scoring_batch(
+                factory, batch_model, [candidate], origin=ORIGIN, batch_key=key
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(run, "race-a"), pool.submit(run, "race-b")]
+            outcomes: list[object] = []
+            for future in futures:
+                try:
+                    outcomes.append(future.result())
+                except ConcurrencyConflictError as exc:
+                    outcomes.append(exc)
+        reports = [o for o in outcomes if isinstance(o, BatchReport)]
+        conflicts = [o for o in outcomes if isinstance(o, ConcurrencyConflictError)]
+        assert len(reports) == 1 and len(conflicts) == 1
+        winner_id = reports[0].batch_id
+        assert reports[0].status is BatchStatus.COMPLETED
+        predictions = _customer_predictions(factory, cid)
+        assert len(predictions) == 2  # both rows persist in history
+        assert sum(p.is_current for p in predictions) == 1
+        statuses = {
+            batch_id: _batch_row(factory, batch_id).status for batch_id in batch_ids
+        }
+        assert statuses[winner_id] is BatchStatus.COMPLETED
+        assert any(
+            status is not BatchStatus.COMPLETED for status in statuses.values()
+        )
+    finally:
+        engine.dispose()
+
+
+def test_sequential_batches_activate_benign(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+) -> None:
+    """Criterion 6b: sequential batches over the same customers complete
+    both runs — full history, exactly one current each, and a control
+    customer outside the batch keeps its current row."""
+    entries = _registered(batch_sessions, ["benign-000", "benign-001"])
+    _, control_cid = _registered(batch_sessions, ["benign-ctrl"])[0]
+    control = _seed_current(
+        batch_sessions, control_cid, score_at=datetime(2026, 1, 1, tzinfo=UTC)
+    )
+    candidates = [_candidate(ext, cid) for ext, cid in entries]
+    first = run_scoring_batch(
+        batch_sessions, batch_model, candidates, origin=ORIGIN, batch_key="benign-a"
+    )
+    second = run_scoring_batch(
+        batch_sessions, batch_model, candidates, origin=ORIGIN, batch_key="benign-b"
+    )
+    batch_cleanup.extend([first.batch_id, second.batch_id])
+    assert first.status is BatchStatus.COMPLETED
+    assert second.status is BatchStatus.COMPLETED
+    for _, cid in entries:
+        predictions = _customer_predictions(batch_sessions, cid)
+        assert len(predictions) == 2  # full history, one per batch
+        assert sum(p.is_current for p in predictions) == 1
+        current = next(p for p in predictions if p.is_current)
+        assert current.batch_id == second.batch_id
+    with batch_sessions() as session:
+        reloaded = session.get(ChurnPrediction, control.id)
+        assert reloaded is not None and reloaded.is_current is True
+    # the control has no ledger item, so the fixture cannot capture it —
+    # the test removes its own rows (prediction, then identity)
+    with batch_sessions() as session:
+        anchored = session.get(ChurnPrediction, control.id)
+        assert anchored is not None
+        session.delete(anchored)
+        identity = session.get(Customer, control_cid)
+        assert identity is not None
+        session.delete(identity)
+        session.commit()

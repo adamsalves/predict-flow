@@ -768,6 +768,57 @@ def test_resume_scores_only_the_retryable_items(
     assert calls == ["Male"]
 
 
+def test_activation_never_touches_other_origins(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+) -> None:
+    """A batch's activation is scoped to its own (customer, origin): a
+    current prediction of the SAME customer in another origin keeps the
+    marker (ADR-0006 — origins are explicit and never mixed; ADR-0015 —
+    the scored history stays intact). Mutant M19: without the
+    ``data_origin`` filter in the deactivation UPDATE, the batch steals
+    the current marker from the historical row."""
+    ext, cid = _registered(batch_sessions, ["xorigin-000"])[0]
+    with batch_sessions() as session:
+        prior = record_prediction(
+            session,
+            customer_id=cid,
+            batch_id=None,
+            model_version="v1",
+            churn_probability=0.5,
+            decision_threshold=0.5,
+            risk_band="high",
+            factors={},
+            feature_snapshot={},
+            feature_schema_version="1",
+            feature_schema_digest=feature_schema_digest(),
+            factors_schema_digest=factors_schema_digest(),
+            data_origin=DataOrigin.HISTORICAL_TEST,
+            score_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    result = run_scoring_batch(
+        batch_sessions,
+        batch_model,
+        [_candidate(ext, cid)],
+        origin=ORIGIN,
+        batch_key="xorigin",
+    )
+    batch_cleanup.append(result.batch_id)
+    assert result.status is BatchStatus.COMPLETED
+    assert result.activated == 1
+    # the historical current row is reloaded and still current
+    with batch_sessions() as session:
+        historical = session.get(ChurnPrediction, prior.id)
+        assert historical is not None
+        assert historical.is_current is True
+    # the new prospective current anchors to this batch
+    for _, prediction in _ledger(batch_sessions, result.batch_id):
+        assert prediction is not None
+        assert prediction.is_current is True
+        assert prediction.batch_id == result.batch_id
+
+
 def test_concurrent_batches_arbitrated_by_the_current_constraint(
     migrated_db_url: str,
     batch_model: LoadedModel,

@@ -3,8 +3,9 @@
 Batch scoring runs outside the serving process (ADR-0016): the CLI owns
 dataset acquisition and wiring, this module owns orchestration. It
 reuses exactly the services the API uses — ``load_active_model`` gates,
-``LoadedModel.predict_proba``, ``explain_local``, ``register_customer``,
-``record_prediction``, ``record_outcome`` — with zero reimplementation.
+``score_customer`` (predict_proba + explain_local + risk band),
+``register_customer``, ``record_prediction``, ``record_outcome`` — with
+zero reimplementation.
 
 Origins are explicit and never prospective: a backfill populates the
 local demo journey with clearly labeled history (``historical_test`` or
@@ -43,8 +44,8 @@ from app.schemas.features import (
 )
 from app.services.customers import register_customer
 from app.services.errors import BackfillAlreadyRunError
-from app.services.explain import explain_local
 from app.services.predictions import record_outcome, record_prediction
+from app.services.scoring import score_customer
 from training.features import ID_COLUMN, TARGET
 from training.splits import split_dataset
 
@@ -202,15 +203,11 @@ def run_backfill(
                 )
             )
             session.commit()
-    threshold = loaded.manifest.model.threshold.value
     scored = 0
     for customer_id_ext, row in frame.iterrows():
         ext = str(row[ID_COLUMN])
         features = {name: _json_scalar(row[name]) for name in FEATURE_NAMES}
-        probability = loaded.predict_proba(features)
-        explanation = explain_local(
-            loaded.scorer, features, model_version=loaded.model_version
-        )
+        scoring = score_customer(loaded, features)
         with session_factory() as session:
             customer = register_customer(session, ext)
             prediction = record_prediction(
@@ -218,10 +215,10 @@ def run_backfill(
                 customer_id=customer.id,
                 batch_id=batch_id,
                 model_version=loaded.model_version,
-                churn_probability=probability,
-                decision_threshold=threshold,
-                risk_band="high" if probability >= threshold else "low",
-                factors=explanation.model_dump(mode="json"),
+                churn_probability=scoring.probability,
+                decision_threshold=scoring.threshold,
+                risk_band=scoring.risk_band,
+                factors=scoring.explanation.model_dump(mode="json"),
                 feature_snapshot=features,
                 feature_schema_version=FEATURE_SCHEMA_VERSION,
                 feature_schema_digest=feature_schema_digest(),

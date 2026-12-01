@@ -95,6 +95,14 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("id", name="pk_batches"),
+        # Honest counts (issue #18, D7): processed and failed items are
+        # disjoint ledger rows under the declared universe, so their sum
+        # can never exceed ``total_items`` — a fabricated completion is
+        # rejected by the database, not by a service convention.
+        sa.CheckConstraint(
+            "processed_items + failed_items <= total_items",
+            name="item_counts",
+        ),
     )
     # Per-customer ledger of a scoring batch (issue #18). Every FK is
     # RESTRICT: history is never silently orphaned (ADR-0015).
@@ -159,6 +167,14 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name="pk_batch_items"),
         sa.UniqueConstraint(
             "batch_id", "customer_id", name="uq_batch_items_batch_customer"
+        ),
+        # Failure parity (issue #18, D7): a failed item carries the
+        # reason and nothing else does — the ledger never stores a mute
+        # failure (an error that cannot be reported) nor a reason without
+        # the failure.
+        sa.CheckConstraint(
+            "(failure_reason IS NULL) = (status <> 'failed')",
+            name="failure_parity",
         ),
     )
     # Reconciliation data-migration (issue #18): batches existed as bare

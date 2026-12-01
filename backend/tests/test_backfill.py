@@ -26,15 +26,19 @@ from app.models import (
     Customer,
     DataOrigin,
 )
+from app.schemas.explanation import factors_schema_digest
+from app.schemas.features import FEATURE_SCHEMA_VERSION, feature_schema_digest
 from app.schemas.pagination import PageParams
 from app.services.backfill import (
     BACKFILL_NAMESPACE,
     BackfillDataset,
     run_backfill,
 )
+from app.services.customers import register_customer
 from app.services.errors import BackfillAlreadyRunError
 from app.services.model_loader import LoadedModel, load_active_model
 from app.services.prediction_queries import list_predictions
+from app.services.predictions import record_prediction
 from training.features import ID_COLUMN, TARGET
 from training.splits import split_dataset
 from training.tests.conftest import synthetic_frame
@@ -360,6 +364,71 @@ def test_invalid_inputs_are_rejected(
             origin=DataOrigin.DEMO_BACKFILL,
             limit=0,
         )
+
+
+def test_mid_run_crash_aborts_retry_and_keeps_row_pending(
+    backfill_model: LoadedModel,
+    backfill_sessions: sessionmaker[Session],
+    backfill_batches: list[uuid.UUID],
+) -> None:
+    """A crash after the first rows committed (≥1 prediction, registry
+    row still ``pending``) is the honest mid-run state: a retry aborts on
+    the duplicate guard — never duplicating — and the row stays pending
+    (issue #18: real status recording starts with the scoring engine)."""
+    dataset = _dataset("midcrash")
+    split = split_dataset(dataset.frame, TEST_SEED)
+    batch_id = _expected_batch_id(
+        backfill_model, dataset, DataOrigin.HISTORICAL_TEST, split.test_meta.ids_sha256
+    )
+    score_at = datetime.now(UTC)
+    backfill_batches.append(batch_id)  # FK-ordered cleanup of the seeded run
+    with backfill_sessions() as session:
+        session.add(
+            Batch(
+                id=batch_id,
+                kind=BatchKind.BACKFILL,
+                model_version="v1",
+                data_origin=DataOrigin.HISTORICAL_TEST,
+                status=BatchStatus.PENDING,
+                total_items=3,
+                payload_digest=split.test_meta.ids_sha256,
+                started_at=score_at,
+            )
+        )
+        session.commit()
+        # one prediction already committed by the crashed attempt
+        first_ext = sorted(split.test[ID_COLUMN])[0]
+        customer = register_customer(session, first_ext)
+        record_prediction(
+            session,
+            customer_id=customer.id,
+            batch_id=batch_id,
+            model_version="v1",
+            churn_probability=0.5,
+            decision_threshold=0.5,
+            risk_band="high",
+            factors={},
+            feature_snapshot={},
+            feature_schema_version=FEATURE_SCHEMA_VERSION,
+            feature_schema_digest=feature_schema_digest(),
+            factors_schema_digest=factors_schema_digest(),
+            data_origin=DataOrigin.HISTORICAL_TEST,
+            score_at=score_at,
+            source_split_sha256=split.test_meta.ids_sha256,
+        )
+    with pytest.raises(BackfillAlreadyRunError) as excinfo:
+        run_backfill(
+            backfill_sessions,
+            backfill_model,
+            dataset,
+            origin=DataOrigin.HISTORICAL_TEST,
+            limit=3,
+        )
+    assert str(batch_id) in str(excinfo.value)
+    rows = _batch_rows(backfill_sessions, batch_id)
+    assert len(rows) == 1  # zero duplicates
+    row = _batch_registry_row(backfill_sessions, batch_id)
+    assert row.status is BatchStatus.PENDING  # never a fake completion
 
 
 def test_source_split_column_and_check_in_the_catalog(

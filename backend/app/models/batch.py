@@ -48,6 +48,18 @@ class Batch(Base):
         sa.Integer, server_default=sa.text("0")
     )
     failed_items: Mapped[int] = mapped_column(sa.Integer, server_default=sa.text("0"))
+
+    __table_args__ = (
+        # Honest counts (issue #18, D7): processed and failed items are
+        # disjoint ledger rows under the declared universe, so their sum
+        # can never exceed ``total_items`` — a fabricated completion is
+        # rejected by the database, not by a service convention.
+        sa.CheckConstraint(
+            "processed_items + failed_items <= total_items",
+            name="item_counts",
+        ),
+    )
+
     # Digest of the backfill's source split (issue #18 D2): for
     # historical_test, the sorted customer-ID set's digest
     # (test_meta.ids_sha256); for demo_backfill, the dataset file's
@@ -80,6 +92,14 @@ class BatchItem(Base):
         # times did we try".
         sa.UniqueConstraint(
             "batch_id", "customer_id", name="uq_batch_items_batch_customer"
+        ),
+        # Failure parity (issue #18, D7): a failed item carries the
+        # reason and nothing else does — the ledger never stores a mute
+        # failure (an error that cannot be reported) nor a reason without
+        # the failure.
+        sa.CheckConstraint(
+            "(failure_reason IS NULL) = (status <> 'failed')",
+            name="failure_parity",
         ),
     )
 

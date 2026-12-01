@@ -24,6 +24,11 @@ class Settings(BaseSettings):  # type: ignore[explicit-any]
     # score_at and never accepts a window from the client. A prospective
     # "did not churn" is only accepted after this window has matured.
     OUTCOME_WINDOW_DAYS: int = Field(default=90, gt=0)
+    # Scoring batch chunk (issue #18, D9): the engine scores a whole
+    # chunk outside any transaction, then persists item by item in short
+    # transactions — this ceiling bounds the unscored work a crash can
+    # lose, never a queue.
+    BATCH_CHUNK_SIZE: int = Field(default=200, ge=1)
     MODEL_PATH: str = "/models"
     # Active model version (ADR-0003): activation and rollback are config
     # changes plus a process restart, never runtime hot-swaps.

@@ -1,36 +1,49 @@
-"""Outcome-window proofs of the batch engine (issue #18, scope close).
+"""Batch scoring engine proofs (issue #18, D7–D12).
 
-The engine is the write path of batch scoring: prospective rows must
-carry the server-stamped outcome window — derived from each item's own
-``score_at`` — or a future "did not churn" would be rejected forever by
-the maturity CHECK (ADR-0005). Backfill origins stay windowless (D4/D6
-of issue #10). The engine never touches a dataset or the network
-(ADR-0016); rows are cleaned up in FK order after each test.
+The engine runs against the real migrated PostgreSQL through the real
+model gates and persistence services; candidates are synthetic
+contract-shaped mappings injected by the test — the engine never
+touches a dataset or the network (ADR-0016: acquisition is the
+caller's job). Rows are cleaned up in FK order after each test.
 """
 
 import uuid
-from collections.abc import Iterator, Mapping
-from datetime import timedelta
+from collections.abc import Iterator, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
+from pydantic import ValidationError
 from sqlalchemy import create_engine, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.models import (
     Batch,
     BatchItem,
+    BatchItemStatus,
+    BatchKind,
     BatchStatus,
     ChurnPrediction,
     Customer,
     DataOrigin,
     JsonValue,
 )
-from app.services.batch_scoring import BatchCandidate, run_scoring_batch
+from app.schemas.explanation import factors_schema_digest
+from app.schemas.features import feature_schema_digest
+from app.services.batch_scoring import (
+    SCORING_NAMESPACE,
+    BatchCandidate,
+    batch_payload_digest,
+    run_scoring_batch,
+)
 from app.services.customers import register_customer
+from app.services.errors import BatchConflictError
 from app.services.model_loader import LoadedModel, load_active_model
+from app.services.predictions import record_prediction
+from app.services.scoring import score_customer
 
 ORIGIN = DataOrigin.PROSPECTIVE
 
@@ -136,6 +149,54 @@ def _registered(
         return [(ext, register_customer(session, ext).id) for ext in exts]
 
 
+def _expected_batch_id(model_version: str, key: str) -> uuid.UUID:
+    return uuid.uuid5(
+        SCORING_NAMESPACE, f"predict-flow:scoring:{ORIGIN.value}:{model_version}:{key}"
+    )
+
+
+def _seed_current(
+    maker: sessionmaker[Session], customer_id: uuid.UUID, *, score_at: datetime
+) -> ChurnPrediction:
+    """A prior current prediction for (customer, prospective origin)."""
+    with maker() as session:
+        return record_prediction(
+            session,
+            customer_id=customer_id,
+            batch_id=None,
+            model_version="v1",
+            churn_probability=0.5,
+            decision_threshold=0.5,
+            risk_band="high",
+            factors={},
+            feature_snapshot={},
+            feature_schema_version="1",
+            feature_schema_digest=feature_schema_digest(),
+            factors_schema_digest=factors_schema_digest(),
+            data_origin=ORIGIN,
+            score_at=score_at,
+        )
+
+
+def _customer_predictions(
+    maker: sessionmaker[Session], customer_id: uuid.UUID
+) -> Sequence[ChurnPrediction]:
+    with maker() as session:
+        return session.scalars(
+            select(ChurnPrediction)
+            .where(ChurnPrediction.customer_id == customer_id)
+            .where(ChurnPrediction.data_origin == ORIGIN)
+            .execution_options(populate_existing=True)
+        ).all()
+
+
+def _batch_row(maker: sessionmaker[Session], batch_id: uuid.UUID) -> Batch:
+    with maker() as session:
+        row = session.get(Batch, batch_id)
+        assert row is not None
+        return row
+
+
 def _ledger(
     maker: sessionmaker[Session], batch_id: uuid.UUID
 ) -> list[tuple[BatchItem, ChurnPrediction | None]]:
@@ -156,6 +217,390 @@ def _ledger(
             )
             joined.append((item, prediction))
         return joined
+
+
+def test_happy_path_scores_activates_and_freezes_the_universe(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+) -> None:
+    """Criterion 1: create → score → activate → completed with honest
+    counts, frozen items and the digest recorded on the row."""
+    entries = _registered(batch_sessions, ["batch-000", "batch-001", "batch-002"])
+    candidates = [_candidate(ext, cid) for ext, cid in entries]
+    result = run_scoring_batch(
+        batch_sessions,
+        batch_model,
+        candidates,
+        origin=ORIGIN,
+        batch_key="happy",
+    )
+    batch_cleanup.append(result.batch_id)
+    assert result.batch_id == _expected_batch_id("v1", "happy")
+    assert result.status is BatchStatus.COMPLETED
+    assert result.total == 3 and result.processed == 3
+    assert result.failed == [] and result.activated == 3
+    assert result.duration >= timedelta(0)
+
+    row = _batch_row(batch_sessions, result.batch_id)
+    assert row.kind is BatchKind.SCORING
+    assert row.model_version == "v1" and row.data_origin is ORIGIN
+    assert row.total_items == 3 and row.processed_items == 3
+    assert row.failed_items == 0
+    assert row.started_at is not None and row.finished_at is not None
+    assert row.payload_digest == batch_payload_digest(
+        origin=ORIGIN,
+        model_version="v1",
+        customer_ids=[ext for ext, _ in entries],
+    )
+    items = _ledger(batch_sessions, result.batch_id)
+    assert [(item.customer_id_ext, item.status) for item, _ in items] == [
+        ("batch-000", BatchItemStatus.SCORED),
+        ("batch-001", BatchItemStatus.SCORED),
+        ("batch-002", BatchItemStatus.SCORED),
+    ]
+    for item, prediction in items:
+        assert item.failure_reason is None and prediction is not None
+        assert prediction.is_current is True
+        assert (
+            prediction.idempotency_key
+            == f"batch:{result.batch_id}:{item.customer_id}"
+        )
+        assert prediction.batch_id == result.batch_id
+
+
+def test_duplicate_candidates_are_rejected(
+    batch_model: LoadedModel, batch_sessions: sessionmaker[Session]
+) -> None:
+    """The universe is a set: a duplicate identity is a caller bug and is
+    rejected before anything is written (issue #18, D10)."""
+    cid = uuid.uuid4()  # the rejection fires before any FK use
+    with pytest.raises(ValueError, match="duplicate customer"):
+        run_scoring_batch(
+            batch_sessions,
+            batch_model,
+            [_candidate("dup-000", cid), _candidate("dup-000", cid)],
+            origin=ORIGIN,
+            batch_key="dup",
+        )
+    with batch_sessions() as session:
+        assert session.get(Batch, _expected_batch_id("v1", "dup")) is None
+
+
+def test_chunk_size_must_be_positive(
+    batch_model: LoadedModel, batch_sessions: sessionmaker[Session]
+) -> None:
+    with pytest.raises(ValueError, match="chunk_size"):
+        run_scoring_batch(
+            batch_sessions,
+            batch_model,
+            [],
+            origin=ORIGIN,
+            batch_key="chunk-guard",
+            chunk_size=0,
+        )
+    assert Settings().BATCH_CHUNK_SIZE == 200
+    with pytest.raises(ValidationError):
+        Settings(BATCH_CHUNK_SIZE=0)
+
+
+def test_resumed_run_with_changed_universe_conflicts(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+) -> None:
+    """Criterion 2: the universe is frozen at creation — a resumed run
+    with a grown payload conflicts and writes nothing (ADR-0014)."""
+    entries = _registered(batch_sessions, ["digest-000", "digest-001"])
+    first = run_scoring_batch(
+        batch_sessions,
+        batch_model,
+        [_candidate(ext, cid) for ext, cid in entries],
+        origin=ORIGIN,
+        batch_key="digest",
+    )
+    batch_cleanup.append(first.batch_id)
+    row = _batch_row(batch_sessions, first.batch_id)
+    before_count = len(_ledger(batch_sessions, first.batch_id))
+    before_updated = row.updated_at
+
+    grown_exts = [ext for ext, _ in entries] + ["digest-002"]
+    grown = [
+        _candidate(ext, uuid.uuid4())  # the conflict fires before any FK use
+        for ext in grown_exts
+    ]
+    with pytest.raises(BatchConflictError, match="different payload"):
+        run_scoring_batch(
+            batch_sessions,
+            batch_model,
+            grown,
+            origin=ORIGIN,
+            batch_key="digest",
+        )
+    after = _batch_row(batch_sessions, first.batch_id)
+    assert after.updated_at == before_updated
+    assert len(_ledger(batch_sessions, first.batch_id)) == before_count
+
+
+def test_completed_batch_replays_without_writes(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+) -> None:
+    """Criterion 5: a completed batch re-run with the same payload is a
+    replay of the recorded state — same report, zero writes."""
+    entries = _registered(batch_sessions, ["replay-000", "replay-001"])
+    first = run_scoring_batch(
+        batch_sessions,
+        batch_model,
+        [_candidate(ext, cid) for ext, cid in entries],
+        origin=ORIGIN,
+        batch_key="replay",
+    )
+    batch_cleanup.append(first.batch_id)
+    row = _batch_row(batch_sessions, first.batch_id)
+    before_ledger = len(_ledger(batch_sessions, first.batch_id))
+    before_predictions = sum(
+        len(_customer_predictions(batch_sessions, cid)) for _, cid in entries
+    )
+
+    replay = run_scoring_batch(
+        batch_sessions,
+        batch_model,
+        [_candidate(ext, cid) for ext, cid in entries],
+        origin=ORIGIN,
+        batch_key="replay",
+    )
+    # the recorded state replays identically; only the wall time of the
+    # invocation itself is the replay's own
+    assert replay.batch_id == first.batch_id
+    assert replay.status is first.status
+    assert (replay.total, replay.processed, replay.failed, replay.activated) == (
+        first.total,
+        first.processed,
+        first.failed,
+        first.activated,
+    )
+    assert replay.duration >= timedelta(0)
+    after = _batch_row(batch_sessions, first.batch_id)
+    assert after.updated_at == row.updated_at
+    assert after.finished_at == row.finished_at
+    assert len(_ledger(batch_sessions, first.batch_id)) == before_ledger
+    assert (
+        sum(len(_customer_predictions(batch_sessions, cid)) for _, cid in entries)
+        == before_predictions
+    )
+
+
+def test_resume_retries_only_failed_items_then_activates(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Criterion 3: an injected scoring failure marks one item failed and
+    the batch failed without activating; the clean retry re-scores only
+    the retryable items, never duplicates, then completes and activates."""
+    entries = _registered(batch_sessions, ["retry-000", "retry-001", "retry-002"])
+    victim = "retry-001"
+    candidates = [
+        _candidate(ext, cid, gender="Male" if ext == victim else "Female")
+        for ext, cid in entries
+    ]
+
+    original_proba = LoadedModel.predict_proba
+
+    def failing(self: LoadedModel, features: Mapping[str, object]) -> float:
+        if features.get("gender") == "Male":
+            raise ValueError("injected scoring failure")
+        return original_proba(self, features)
+
+    monkeypatch.setattr(LoadedModel, "predict_proba", failing)
+    first = run_scoring_batch(
+        batch_sessions, batch_model, candidates, origin=ORIGIN, batch_key="retry"
+    )
+    batch_cleanup.append(first.batch_id)
+    monkeypatch.undo()
+    assert first.status is BatchStatus.FAILED
+    assert first.processed == 2 and first.activated == 0
+    assert first.failed == [(victim, "injected scoring failure")]
+    ledger = _ledger(batch_sessions, first.batch_id)
+    scored_before = {
+        item.churn_prediction_id
+        for item, _ in ledger
+        if item.status is BatchItemStatus.SCORED
+    }
+    assert len(scored_before) == 2
+    assert all(
+        prediction is not None and not prediction.is_current
+        for item, prediction in ledger
+        if item.customer_id_ext != victim
+    )
+
+    final = run_scoring_batch(
+        batch_sessions, batch_model, candidates, origin=ORIGIN, batch_key="retry"
+    )
+    assert final.status is BatchStatus.COMPLETED
+    assert final.processed == 3 and final.failed == [] and final.activated == 3
+    ledger = _ledger(batch_sessions, first.batch_id)
+    assert all(item.status is BatchItemStatus.SCORED for item, _ in ledger)
+    # zero duplicates: the two earlier predictions are the same rows, and
+    # exactly one prediction exists per customer
+    kept = {
+        item.churn_prediction_id
+        for item, _ in ledger
+        if item.customer_id_ext != victim
+    }
+    assert kept == scored_before
+    for _, cid in entries:
+        assert len(_customer_predictions(batch_sessions, cid)) == 1
+        assert all(
+            prediction.is_current
+            for prediction in _customer_predictions(batch_sessions, cid)
+        )
+
+
+def test_missing_feature_fails_item_and_keeps_prior_currents(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+) -> None:
+    """Criterion 4: a candidate without a required feature fails its item
+    (not the batch machinery), the run activates nothing — prior vigências
+    stay intact — and the clean retry completes and activates."""
+    entries = _registered(batch_sessions, ["missing-000", "missing-001"])
+    prior = [
+        _seed_current(batch_sessions, cid, score_at=datetime(2026, 1, 1, tzinfo=UTC))
+        for _, cid in entries
+    ]
+    candidates = [
+        _candidate(ext, cid, drop="tenure" if ext == "missing-000" else None)
+        for ext, cid in entries
+    ]
+    first = run_scoring_batch(
+        batch_sessions, batch_model, candidates, origin=ORIGIN, batch_key="missing"
+    )
+    batch_cleanup.append(first.batch_id)
+    assert first.status is BatchStatus.FAILED
+    assert first.failed == [
+        ("missing-000", "prediction input is missing contract features: ['tenure']")
+    ]
+    # the previous current predictions are untouched: a failed run
+    # activates nothing, not even a partial set
+    with batch_sessions() as session:
+        for row in prior:
+            reloaded = session.get(ChurnPrediction, row.id)
+            assert reloaded is not None and reloaded.is_current is True
+
+    # the clean retry carries the repaired payload: the digest covers
+    # the customer universe (identical), so the resume scores the fixed
+    # feature and the failed item lands
+    fixed = [_candidate(ext, cid) for ext, cid in entries]
+    final = run_scoring_batch(
+        batch_sessions, batch_model, fixed, origin=ORIGIN, batch_key="missing"
+    )
+    assert final.status is BatchStatus.COMPLETED and final.activated == 2
+    for _, cid in entries:
+        predictions = _customer_predictions(batch_sessions, cid)
+        assert len(predictions) == 2  # prior + batch row
+        assert sum(prediction.is_current for prediction in predictions) == 1
+        current = next(p for p in predictions if p.is_current)
+        assert current.batch_id == first.batch_id
+
+
+def test_idempotency_key_binds_batch_and_customer(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+) -> None:
+    """Criterion 7: the item key is (batch, customer) — two customers of
+    the same batch produce two predictions, and each item anchors its
+    own customer's row, not its neighbor's."""
+    entries = _registered(batch_sessions, ["key-000", "key-001"])
+    result = run_scoring_batch(
+        batch_sessions,
+        batch_model,
+        [_candidate(ext, cid) for ext, cid in entries],
+        origin=ORIGIN,
+        batch_key="keys",
+    )
+    batch_cleanup.append(result.batch_id)
+    items = _ledger(batch_sessions, result.batch_id)
+    assert len(items) == 2
+    keys = set()
+    for item, prediction in items:
+        assert prediction is not None
+        assert prediction.customer_id == item.customer_id
+        keys.add(prediction.idempotency_key)
+    assert keys == {f"batch:{result.batch_id}:{cid}" for _, cid in entries}
+
+
+def test_item_count_and_failure_parity_checks_are_enforced(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+    migrated_db_url: str,
+) -> None:
+    """Criterion 8: both D7 CHECKs exist in the catalog and a direct SQL
+    violation is rejected by the database on both sides of the parity."""
+    ext, cid = _registered(batch_sessions, ["check-000"])[0]
+    result = run_scoring_batch(
+        batch_sessions,
+        batch_model,
+        [_candidate(ext, cid)],
+        origin=ORIGIN,
+        batch_key="checks",
+    )
+    batch_cleanup.append(result.batch_id)
+    engine = create_engine(migrated_db_url)
+    try:
+        with Session(engine) as session:
+            names = set(
+                session.scalars(
+                    sa.text(
+                        "SELECT conname FROM pg_constraint WHERE conname IN"
+                        " ('ck_batches_item_counts', 'ck_batch_items_failure_parity')"
+                    )
+                ).all()
+            )
+            assert names == {
+                "ck_batches_item_counts",
+                "ck_batch_items_failure_parity",
+            }
+            batch = session.get(Batch, result.batch_id)
+            assert batch is not None
+            item = session.scalar(
+                select(BatchItem).where(BatchItem.batch_id == result.batch_id)
+            )
+            assert item is not None
+            with pytest.raises(IntegrityError, match="ck_batches_item_counts"):
+                batch.total_items = batch.processed_items + batch.failed_items - 1
+                session.commit()
+            session.rollback()
+            with pytest.raises(IntegrityError, match="ck_batch_items_failure_parity"):
+                item.failure_reason = "reason without a failure"
+                session.commit()
+            session.rollback()
+            with pytest.raises(IntegrityError, match="ck_batch_items_failure_parity"):
+                item.status = BatchItemStatus.FAILED
+                session.commit()
+            session.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_score_customer_uses_the_manifest_threshold(batch_model: LoadedModel) -> None:
+    """Criterion 9: one scoring path — probability in range, threshold
+    straight from the manifest, band derived from the pair, explanation
+    bound to the model version."""
+    scored = score_customer(batch_model, _features())
+    assert 0.0 <= scored.probability <= 1.0
+    assert scored.threshold == batch_model.manifest.model.threshold.value
+    assert scored.risk_band == (
+        "high" if scored.probability >= scored.threshold else "low"
+    )
+    assert scored.explanation.model_version == batch_model.model_version
+    assert scored.explanation.factors
 
 
 def test_prospective_batch_persists_simulated_outcome_window(

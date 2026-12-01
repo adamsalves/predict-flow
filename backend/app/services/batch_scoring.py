@@ -427,15 +427,15 @@ def _finalize(
         # committed reference it — the run cannot complete without its
         # registry row.
         assert batch is not None
-        if not failed:
-            _activate(session, origin, scored)
-            batch.status = BatchStatus.COMPLETED
-            batch.finished_at = datetime.now(UTC)
-        else:
-            batch.status = BatchStatus.FAILED
-        batch.processed_items = len(scored)
-        batch.failed_items = len(failed)
         try:
+            if not failed:
+                _activate(session, origin, scored)
+                batch.status = BatchStatus.COMPLETED
+                batch.finished_at = datetime.now(UTC)
+            else:
+                batch.status = BatchStatus.FAILED
+            batch.processed_items = len(scored)
+            batch.failed_items = len(failed)
             session.commit()
         except IntegrityError as exc:
             if violated_constraint(exc) == _CURRENT_PREDICTION_INDEX:

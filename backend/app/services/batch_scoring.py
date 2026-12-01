@@ -245,6 +245,8 @@ def _persist_scored_item(
     origin: DataOrigin,
     digest: str,
     score_at: datetime,
+    outcome_window_start: datetime | None,
+    outcome_window_end: datetime | None,
 ) -> None:
     """Record the prediction, then mark the ledger item scored (D11).
 
@@ -273,6 +275,8 @@ def _persist_scored_item(
                 factors_schema_digest=factors_schema_digest(),
                 data_origin=origin,
                 score_at=score_at,
+                outcome_window_start=outcome_window_start,
+                outcome_window_end=outcome_window_end,
                 idempotency_key=key,
                 request_payload_sha256=digest,
                 activate=False,
@@ -333,7 +337,6 @@ def _score_chunk(
     loaded: LoadedModel,
     origin: DataOrigin,
     digest: str,
-    score_at: datetime,
     chunk: Sequence[BatchCandidate],
 ) -> None:
     """Score one whole chunk outside any transaction, then persist (D11).
@@ -342,9 +345,20 @@ def _score_chunk(
     with the exception's message and the run continues; persistence
     failures other than the healed idempotency race propagate, because a
     broken write path must stop the run loudly instead of fabricating
-    per-item failures.
+    per-item failures. Prospective rows carry the simulated outcome
+    window stamped by the server — never accepted from a caller — with
+    start and end derived from the same per-item ``score_at`` the row
+    records (issue #10; #53).
     """
-    scored: list[tuple[BatchCandidate, ScoredCustomer]] = []
+    scored: list[
+        tuple[
+            BatchCandidate,
+            ScoredCustomer,
+            datetime,
+            datetime | None,
+            datetime | None,
+        ]
+    ] = []
     failures: list[tuple[BatchCandidate, str]] = []
     for candidate in chunk:
         try:
@@ -352,8 +366,18 @@ def _score_chunk(
         except Exception as exc:  # noqa: BLE001 - resilience is the point
             failures.append((candidate, _short_reason(exc)))
             continue
-        scored.append((candidate, result))
-    for candidate, result in scored:
+        # Per-item scoring moment, hoisted before the window is derived:
+        # start and end come from the same ``score_at`` the row records.
+        item_score_at = datetime.now(UTC)
+        window_start: datetime | None = None
+        window_end: datetime | None = None
+        if origin == DataOrigin.PROSPECTIVE:
+            window_start = item_score_at
+            window_end = item_score_at + timedelta(
+                days=get_settings().OUTCOME_WINDOW_DAYS
+            )
+        scored.append((candidate, result, item_score_at, window_start, window_end))
+    for candidate, result, item_score_at, window_start, window_end in scored:
         _persist_scored_item(
             session_factory,
             batch_id=batch_id,
@@ -362,7 +386,9 @@ def _score_chunk(
             loaded=loaded,
             origin=origin,
             digest=digest,
-            score_at=score_at,
+            score_at=item_score_at,
+            outcome_window_start=window_start,
+            outcome_window_end=window_end,
         )
     for candidate, reason in failures:
         _persist_failed_item(
@@ -560,7 +586,6 @@ def run_scoring_batch(
         session.commit()
 
     retry = _retry_candidates(session_factory, batch_id, ordered)
-    score_at = datetime.now(UTC)
     for chunk in _chunks(retry, effective_chunk):
         _score_chunk(
             session_factory,
@@ -568,7 +593,6 @@ def run_scoring_batch(
             loaded=loaded,
             origin=origin,
             digest=digest,
-            score_at=score_at,
             chunk=chunk,
         )
     _finalize(session_factory, batch_id=batch_id, origin=origin)

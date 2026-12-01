@@ -7,6 +7,8 @@ touches a dataset or the network (ADR-0016: acquisition is the
 caller's job). Rows are cleaned up in FK order after each test.
 """
 
+import hashlib
+import json
 import threading
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
@@ -591,6 +593,40 @@ def test_item_count_and_failure_parity_checks_are_enforced(
             session.rollback()
     finally:
         engine.dispose()
+
+
+def test_payload_digest_is_the_versioned_canonical_form() -> None:
+    """The digest pins the versioned canonical payload shape: the expected
+    hex is rebuilt independently, so a dropped field, a reordered set or
+    an unsorted universe moves the digest and fails here."""
+    digest = batch_payload_digest(
+        origin=ORIGIN, model_version="v1", customer_ids=["b", "a"]
+    )
+    payload = {
+        "customer_ids": ["a", "b"],  # sorted: candidate order never moves it
+        "hash_version": 1,
+        "model_version": "v1",
+        "origin": "prospective",
+    }
+    canonical = json.dumps(payload, separators=(",", ":"), sort_keys=True)
+    assert digest == hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    # any semantic difference — universe, version or origin — moves it
+    assert (
+        batch_payload_digest(origin=ORIGIN, model_version="v1", customer_ids=["a"])
+        != digest
+    )
+    assert (
+        batch_payload_digest(origin=ORIGIN, model_version="v2", customer_ids=["a", "b"])
+        != digest
+    )
+    assert (
+        batch_payload_digest(
+            origin=DataOrigin.HISTORICAL_TEST,
+            model_version="v1",
+            customer_ids=["a", "b"],
+        )
+        != digest
+    )
 
 
 def test_score_customer_uses_the_manifest_threshold(batch_model: LoadedModel) -> None:

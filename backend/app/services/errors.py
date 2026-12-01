@@ -52,6 +52,15 @@ class BackfillAlreadyRunError(DomainError):
     code = "backfill_already_run"
 
 
+class BatchConflictError(DomainError):
+    """A resumed batch received a payload divergent from the recorded one
+    (issue #18, ADR-0014): the candidate universe is frozen at creation,
+    so a changed universe needs a new batch key."""
+
+    status_code = 409
+    code = "batch_conflict"
+
+
 class InferenceBusyError(DomainError):
     """The inference concurrency limit is saturated (ADR-0012).
 

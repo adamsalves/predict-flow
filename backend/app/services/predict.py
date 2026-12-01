@@ -58,9 +58,9 @@ from app.services.errors import (
     IdempotencyConflictError,
     InferenceBusyError,
 )
-from app.services.explain import explain_local
 from app.services.model_loader import LoadedModel
 from app.services.predictions import find_by_idempotency_key, record_prediction
+from app.services.scoring import score_customer
 
 SessionFactory = Callable[[], Session]
 
@@ -157,15 +157,10 @@ def predict(
         # No session is open here: inference and SHAP never hold a
         # connection or transaction (ADR-0014).
         features = request.features()
-        probability = loaded.predict_proba(features)
-        explanation = explain_local(
-            loaded.scorer, features, model_version=loaded.model_version
-        )
+        scored = score_customer(loaded, features)
     finally:
         semaphore.release()
 
-    threshold = loaded.manifest.model.threshold.value
-    risk_band = "high" if probability >= threshold else "low"
     score_at = datetime.now(UTC)
     data_origin = DataOrigin.PROSPECTIVE
     outcome_window_start: datetime | None = None
@@ -191,10 +186,10 @@ def predict(
                 customer_id=customer_id,
                 batch_id=None,
                 model_version=loaded.model_version,
-                churn_probability=probability,
-                decision_threshold=threshold,
-                risk_band=risk_band,
-                factors=explanation.model_dump(mode="json"),
+                churn_probability=scored.probability,
+                decision_threshold=scored.threshold,
+                risk_band=scored.risk_band,
+                factors=scored.explanation.model_dump(mode="json"),
                 feature_snapshot=feature_snapshot,
                 feature_schema_version=FEATURE_SCHEMA_VERSION,
                 feature_schema_digest=feature_schema_digest(),

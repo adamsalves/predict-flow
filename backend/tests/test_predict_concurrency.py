@@ -125,6 +125,7 @@ def test_no_connection_is_held_during_inference_or_shap(
         return result
 
     monkeypatch.setattr(LoadedModel, "predict_proba", proba_spy)
+    shap_calls: list[int] = []
     original_explain = explain_local
 
     def explain_spy(
@@ -134,15 +135,19 @@ def test_no_connection_is_held_during_inference_or_shap(
         model_version: str,
         top_k: int = TOP_K_DEFAULT,
     ) -> LocalExplanation:
+        shap_calls.append(1)
         before = len(checkouts)
         result = original_explain(scorer, raw, model_version=model_version, top_k=top_k)
         assert len(checkouts) == before, "connection checked out during SHAP"
         return result
 
-    monkeypatch.setattr("app.services.predict.explain_local", explain_spy)
+    monkeypatch.setattr("app.services.scoring.explain_local", explain_spy)
     try:
         resp = _post(predict_client, _key())
         assert resp.status_code == 201
+        # The spy must wrap the real scoring call: a vacuous spy would
+        # prove nothing about the session-free invariant.
+        assert len(shap_calls) == 1, "SHAP spy was never invoked"
     finally:
         engine.dispose()
 

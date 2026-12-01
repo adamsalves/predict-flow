@@ -685,6 +685,53 @@ def test_non_prospective_batch_receives_no_outcome_window(
         assert prediction.outcome_window_end is None
 
 
+def test_resume_scores_only_the_retryable_items(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    batch_cleanup: list[uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A resume re-scores exactly the pending/failed ledger items: a
+    scored item keeps its committed row without re-running the scorer.
+    The deterministic item key makes a re-scored row a self-heal no-op,
+    but the wasted scoring work is observable — and here it is none."""
+    entries = _registered(batch_sessions, ["scope-000", "scope-001"])
+    candidates = [
+        _candidate(ext, cid, gender="Male" if ext == "scope-000" else "Female")
+        for ext, cid in entries
+    ]
+    original_proba = LoadedModel.predict_proba
+
+    def failing(self: LoadedModel, features: Mapping[str, object]) -> float:
+        if features.get("gender") == "Male":
+            raise ValueError("injected scoring failure")
+        return original_proba(self, features)
+
+    monkeypatch.setattr(LoadedModel, "predict_proba", failing)
+    first = run_scoring_batch(
+        batch_sessions, batch_model, candidates, origin=ORIGIN, batch_key="scope"
+    )
+    batch_cleanup.append(first.batch_id)
+    monkeypatch.undo()
+    assert first.status is BatchStatus.FAILED
+
+    calls: list[str] = []
+
+    def counting(self: LoadedModel, features: Mapping[str, object]) -> float:
+        calls.append(str(features.get("gender")))
+        return original_proba(self, features)
+
+    monkeypatch.setattr(LoadedModel, "predict_proba", counting)
+    final = run_scoring_batch(
+        batch_sessions, batch_model, candidates, origin=ORIGIN, batch_key="scope"
+    )
+    monkeypatch.undo()
+    assert final.status is BatchStatus.COMPLETED
+    # the failed item re-scored (its gender marker); the scored one did
+    # not — its row was reused untouched
+    assert calls == ["Male"]
+
+
 def test_concurrent_batches_arbitrated_by_the_current_constraint(
     migrated_db_url: str,
     batch_model: LoadedModel,

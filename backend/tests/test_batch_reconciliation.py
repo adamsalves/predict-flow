@@ -49,8 +49,7 @@ def _seed_predictions_at_parent(
         with engine.begin() as connection:
             customer_id = connection.execute(
                 sa.text(
-                    "INSERT INTO customers (customer_id_ext)"
-                    " VALUES (:ext) RETURNING id"
+                    "INSERT INTO customers (customer_id_ext) VALUES (:ext) RETURNING id"
                 ),
                 {"ext": f"C-REC-{uuid.uuid4().hex[:8]}"},
             ).scalar_one()

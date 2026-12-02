@@ -54,9 +54,7 @@ def test_model_info_returns_active_version(
     body = resp.json()
     record = _registry_records(published_models_dir)["v1"]
     manifest = json.loads(
-        (published_models_dir / "v1" / "model_meta.json").read_text(
-            encoding="utf-8"
-        )
+        (published_models_dir / "v1" / "model_meta.json").read_text(encoding="utf-8")
     )
     assert body["model_version"] == "v1"
     assert body["artifact_sha256"] == record["artifact_sha256"]
@@ -67,17 +65,15 @@ def test_model_info_returns_active_version(
     assert body["dataset_name"] == manifest["dataset"]["name"]
     assert "historical" in body["target_limitations"].lower()
     assert len(body["features"]) == 19
-    assert body["feature_schema_version"] == manifest["features"][
-        "feature_schema_version"
-    ]
+    assert (
+        body["feature_schema_version"] == manifest["features"]["feature_schema_version"]
+    )
     # Operating point and explanation come straight from the loaded
     # artifact's manifest — never hardcoded to a selection outcome.
     assert body["model_type"] == manifest["model"]["type"]
     assert body["threshold_value"] == manifest["model"]["threshold"]["value"]
     assert body["threshold_rule"] == manifest["model"]["threshold"]["rule"]
-    assert (
-        body["calibration_method"] == manifest["model"]["calibration"]["method"]
-    )
+    assert body["calibration_method"] == manifest["model"]["calibration"]["method"]
     assert body["explanation_method"] == manifest["explanation"]["method"]
     assert body["explanation_unit"] == manifest["explanation"]["unit"]
     assert 0.0 <= body["validation"]["roc_auc"]["value"] <= 1.0

@@ -57,9 +57,7 @@ def _edit_manifest(version_dir: Path, mutate: ManifestMutator) -> None:
     manifest_file = version_dir / MANIFEST_FILENAME
     manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
     mutate(manifest)
-    manifest_file.write_text(
-        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
-    )
+    manifest_file.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
 def _section(manifest: dict[str, object], key: str) -> dict[str, object]:
@@ -356,9 +354,7 @@ def test_numpy_major_divergence_rejected(
         load_active_model(model_path=models, model_version="v1", registry_path=registry)
 
 
-def test_numpy_same_major_accepted(
-    published_models_dir: Path, tmp_path: Path
-) -> None:
+def test_numpy_same_major_accepted(published_models_dir: Path, tmp_path: Path) -> None:
     def _other_minor(manifest: dict[str, object]) -> None:
         _section(manifest, "environment")["numpy"] = "2.0.0"
 
@@ -403,9 +399,7 @@ def test_target_encoding_divergence_rejected(
     )
     _forbid_joblib_load(monkeypatch)
     with pytest.raises(CompatibilityError, match="target encoding"):
-        load_active_model(
-            model_path=models, model_version="v1", registry_path=registry
-        )
+        load_active_model(model_path=models, model_version="v1", registry_path=registry)
 
 
 def test_pandas_major_divergence_rejected(
@@ -419,9 +413,7 @@ def test_pandas_major_divergence_rejected(
     )
     _forbid_joblib_load(monkeypatch)
     with pytest.raises(CompatibilityError, match="pandas"):
-        load_active_model(
-            model_path=models, model_version="v1", registry_path=registry
-        )
+        load_active_model(model_path=models, model_version="v1", registry_path=registry)
 
 
 def test_reversed_classes_artifact_rejected(
@@ -447,9 +439,7 @@ def test_reversed_classes_artifact_rejected(
     registry = tmp_path / "trusted_registry.json"
     _republish(version_dir, registry)
     with pytest.raises(CompatibilityError, match="artifact classes"):
-        load_active_model(
-            model_path=models, model_version="v1", registry_path=registry
-        )
+        load_active_model(model_path=models, model_version="v1", registry_path=registry)
 
 
 def test_exotic_classes_artifact_rejected_with_compatibility_error(
@@ -471,9 +461,7 @@ def test_exotic_classes_artifact_rejected_with_compatibility_error(
     registry = tmp_path / "trusted_registry.json"
     _republish(version_dir, registry)
     with pytest.raises(CompatibilityError, match="artifact classes"):
-        load_active_model(
-            model_path=models, model_version="v1", registry_path=registry
-        )
+        load_active_model(model_path=models, model_version="v1", registry_path=registry)
 
 
 def test_rollback_between_compatible_versions(
@@ -488,7 +476,6 @@ def test_rollback_between_compatible_versions(
     rolled_back = load_active_model(model_path=published_models_dir, model_version="v1")
     assert rolled_back.model_version == "v1"
     assert (
-        rolled_back.publication.artifact_sha256
-        != activated.publication.artifact_sha256
+        rolled_back.publication.artifact_sha256 != activated.publication.artifact_sha256
     )
     assert 0.0 <= rolled_back.predict_proba(sample_input) <= 1.0

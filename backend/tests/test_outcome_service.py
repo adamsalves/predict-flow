@@ -67,9 +67,7 @@ def _record(
 
 def _registry_row(session: Session, key: str) -> OutcomeIdempotency | None:
     return session.scalar(
-        select(OutcomeIdempotency).where(
-            OutcomeIdempotency.idempotency_key == key
-        )
+        select(OutcomeIdempotency).where(OutcomeIdempotency.idempotency_key == key)
     )
 
 
@@ -85,9 +83,7 @@ def _cleanup_customers(session: Session, *customers: uuid.UUID) -> None:
         )
     )
     session.execute(
-        sa.delete(ChurnPrediction).where(
-            ChurnPrediction.customer_id.in_(customers)
-        )
+        sa.delete(ChurnPrediction).where(ChurnPrediction.customer_id.in_(customers))
     )
     session.execute(sa.delete(Customer).where(Customer.id.in_(customers)))
     session.commit()
@@ -451,9 +447,7 @@ def test_canonical_payload_hash_normalizes_timezones() -> None:
     shifted = canonical_payload_hash(
         prediction_id=uuid.UUID(int=1),
         actual_churn=True,
-        observed_at=datetime(
-            2026, 2, 1, 15, 0, tzinfo=timezone(timedelta(hours=3))
-        ),
+        observed_at=datetime(2026, 2, 1, 15, 0, tzinfo=timezone(timedelta(hours=3))),
         expected_version=0,
         recorded_by="analyst-a",
     )

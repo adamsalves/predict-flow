@@ -52,9 +52,7 @@ def _row_by_key(url: str, key: str) -> ChurnPrediction | None:
     try:
         with Session(engine) as session:
             return session.scalar(
-                select(ChurnPrediction).where(
-                    ChurnPrediction.idempotency_key == key
-                )
+                select(ChurnPrediction).where(ChurnPrediction.idempotency_key == key)
             )
     finally:
         engine.dispose()
@@ -113,9 +111,7 @@ def test_customer_prediction_is_current_and_registers_identity(
     try:
         with Session(engine) as session:
             customer = session.scalar(
-                select(Customer).where(
-                    Customer.customer_id_ext == external_id
-                )
+                select(Customer).where(Customer.customer_id_ext == external_id)
             )
     finally:
         engine.dispose()
@@ -173,17 +169,13 @@ def test_missing_feature_is_422(predict_client: TestClient) -> None:
 
 
 def test_wrong_type_is_422_not_coerced(predict_client: TestClient) -> None:
-    resp = _predict(
-        predict_client, {**SAMPLE_INPUT, "tenure": "12"}, _key()
-    )
+    resp = _predict(predict_client, {**SAMPLE_INPUT, "tenure": "12"}, _key())
     assert resp.status_code == 422
     assert "tenure" in resp.text
 
 
 def test_unknown_feature_is_422(predict_client: TestClient) -> None:
-    resp = _predict(
-        predict_client, {**SAMPLE_INPUT, "churn": 1}, _key()
-    )
+    resp = _predict(predict_client, {**SAMPLE_INPUT, "churn": 1}, _key())
     assert resp.status_code == 422
 
 

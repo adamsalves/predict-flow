@@ -20,11 +20,7 @@ REQUEST_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 
 
 def _access_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [
-        record
-        for record in caplog.records
-        if record.name == "predict_flow.access"
-    ]
+    return [record for record in caplog.records if record.name == "predict_flow.access"]
 
 
 def test_request_id_generated_and_returned(client: TestClient) -> None:

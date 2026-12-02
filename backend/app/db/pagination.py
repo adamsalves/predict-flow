@@ -38,8 +38,8 @@ def paginate[ItemT](
     compute the page count.
     """
     total = session.scalar(select(func.count()).select_from(stmt.subquery()))
-    page_stmt = stmt.order_by(*order_by, tiebreak).limit(params.limit).offset(
-        params.offset
+    page_stmt = (
+        stmt.order_by(*order_by, tiebreak).limit(params.limit).offset(params.offset)
     )
     items = list(session.scalars(page_stmt).all())
     return items, int(total or 0)

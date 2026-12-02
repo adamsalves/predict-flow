@@ -10,7 +10,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):  # type: ignore[explicit-any]
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    DATABASE_URL: str = "postgresql+psycopg://predict:predict@localhost:5432/predict_flow"
+    DATABASE_URL: str = (
+        "postgresql+psycopg://predict:predict@localhost:5432/predict_flow"
+    )
     # Bounded database readiness probe (issue #40): connect and statement
     # timeouts derive from this budget, so a slow database cannot hang
     # /health/ready.

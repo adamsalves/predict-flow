@@ -66,9 +66,7 @@ def test_clear_loss_keeps_baseline() -> None:
 
 
 def test_brier_veto_blocks_promotion_despite_pr_auc_win() -> None:
-    challenger = _candidate(
-        "rf-deep", (0.72, 0.69, 0.75), brier=(0.18, 0.17, 0.19)
-    )
+    challenger = _candidate("rf-deep", (0.72, 0.69, 0.75), brier=(0.18, 0.17, 0.19))
     decision = decide((_BASELINE, challenger))
     assert decision.winner == BASELINE_NAME
     assert decision.promoted is False

@@ -219,12 +219,8 @@ def test_selection_is_isolated_from_the_test_split(
         output_dir=tmp_path / "b",
     )
 
-    clean = json.loads(
-        (tmp_path / "a" / "clean" / MANIFEST_FILENAME).read_text()
-    )
-    dirty = json.loads(
-        (tmp_path / "b" / "dirty" / MANIFEST_FILENAME).read_text()
-    )
+    clean = json.loads((tmp_path / "a" / "clean" / MANIFEST_FILENAME).read_text())
+    dirty = json.loads((tmp_path / "b" / "dirty" / MANIFEST_FILENAME).read_text())
     assert clean["selection"] == dirty["selection"]
     assert clean["model"]["threshold"] == dirty["model"]["threshold"]
     assert clean["model"]["calibration"] == dirty["model"]["calibration"]
@@ -304,12 +300,8 @@ def test_logical_determinism_same_seed(
     _run(make_frame, tmp_path / "a")
     _run(make_frame, tmp_path / "b")
 
-    stable_a = json.loads(
-        (tmp_path / "a" / _VERSION / MANIFEST_FILENAME).read_text()
-    )
-    stable_b = json.loads(
-        (tmp_path / "b" / _VERSION / MANIFEST_FILENAME).read_text()
-    )
+    stable_a = json.loads((tmp_path / "a" / _VERSION / MANIFEST_FILENAME).read_text())
+    stable_b = json.loads((tmp_path / "b" / _VERSION / MANIFEST_FILENAME).read_text())
     for block in (stable_a, stable_b):
         block.pop("trained_at")
         block["training"].pop("duration_fit_seconds_by_candidate")

@@ -181,9 +181,7 @@ def test_explicit_origin_lists_requested_rows(
         predict_client, origin="historical_test", model_version=seeder.marker
     )
     assert _page_ids(historical_page) == [str(historical)]
-    assert (
-        historical_page.json()["items"][0]["outcome"]["actual_churn"] is False
-    )
+    assert historical_page.json()["items"][0]["outcome"]["actual_churn"] is False
     demo_page = _list(
         predict_client, origin="demo_backfill", model_version=seeder.marker
     )
@@ -293,9 +291,9 @@ def test_model_version_filter(predict_client: TestClient, seeder: _Seeder) -> No
     assert _page_ids(_list(predict_client, model_version=f"  {seeder.marker}  ")) == [
         str(new)
     ]  # text filters are trimmed like the recorded values they match
-    assert _page_ids(
-        _list(predict_client, model_version=f"{seeder.marker}-old")
-    ) == [str(old)]
+    assert _page_ids(_list(predict_client, model_version=f"{seeder.marker}-old")) == [
+        str(old)
+    ]
 
 
 def test_has_outcome_filter_separates_scored_from_unscored(
@@ -306,9 +304,7 @@ def test_has_outcome_filter_separates_scored_from_unscored(
     formal ``censored_at`` gets its writer with #18."""
     scored = seeder.add(customer_id_ext=f"a-{seeder.marker}", actual_churn=True)
     censored = seeder.add(customer_id_ext=f"b-{seeder.marker}")
-    scored_page = _list(
-        predict_client, has_outcome="true", model_version=seeder.marker
-    )
+    scored_page = _list(predict_client, has_outcome="true", model_version=seeder.marker)
     assert _page_ids(scored_page) == [str(scored)]
     censored_page = _list(
         predict_client, has_outcome="false", model_version=seeder.marker
@@ -339,7 +335,8 @@ def test_openapi_declares_the_list_route(predict_client: TestClient) -> None:
     items_reference: str = page_schema["properties"]["items"]["items"]["$ref"]
     assert items_reference.endswith("PredictionSummary")
     query_names = {
-        parameter["name"] for parameter in listing["parameters"]
+        parameter["name"]
+        for parameter in listing["parameters"]
         if parameter["in"] == "query"
     }
     assert query_names == {
@@ -357,8 +354,6 @@ def test_openapi_declares_the_list_route(predict_client: TestClient) -> None:
         if parameter["name"] == "origin" and parameter["in"] == "query"
     )
     origin_reference: str = origin_param["schema"]["$ref"]
-    origin_schema = spec["components"]["schemas"][
-        origin_reference.rsplit("/", 1)[-1]
-    ]
+    origin_schema = spec["components"]["schemas"][origin_reference.rsplit("/", 1)[-1]]
     assert origin_schema["enum"] == [member.value for member in DataOrigin]
     assert origin_param["schema"]["default"] == DataOrigin.PROSPECTIVE.value

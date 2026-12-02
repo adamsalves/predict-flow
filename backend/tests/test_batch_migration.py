@@ -61,8 +61,7 @@ def _fk_delete_rules(url: str) -> dict[str, str]:
         with engine.connect() as connection:
             rows = connection.execute(
                 sa.text(
-                    "SELECT conname, confdeltype FROM pg_constraint"
-                    " WHERE contype = 'f'"
+                    "SELECT conname, confdeltype FROM pg_constraint WHERE contype = 'f'"
                 )
             )
             return {str(row[0]): str(row[1]) for row in rows}

@@ -300,9 +300,7 @@ class ChurnPrediction(Base):
     outcome_version: Mapped[int] = mapped_column(
         sa.Integer, server_default=sa.text("0")
     )
-    is_current: Mapped[bool] = mapped_column(
-        sa.Boolean, server_default=sa.false()
-    )
+    is_current: Mapped[bool] = mapped_column(sa.Boolean, server_default=sa.false())
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now()
     )

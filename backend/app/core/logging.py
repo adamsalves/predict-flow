@@ -14,9 +14,7 @@ from datetime import UTC, datetime
 
 # Attributes every LogRecord carries; anything beyond them was attached by
 # the caller via ``extra=`` and belongs in the JSON payload.
-_STANDARD_ATTRIBUTES = frozenset(
-    logging.LogRecord("", 0, "", 0, "", (), None).__dict__
-)
+_STANDARD_ATTRIBUTES = frozenset(logging.LogRecord("", 0, "", 0, "", (), None).__dict__)
 
 
 class JsonFormatter(logging.Formatter):

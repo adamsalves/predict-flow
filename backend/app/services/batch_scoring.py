@@ -151,8 +151,7 @@ def _reject_duplicates(ordered: Sequence[BatchCandidate]) -> None:
     for candidate in ordered:
         if candidate.customer_id in seen_ids or candidate.customer_id_ext in seen_exts:
             raise ValueError(
-                "duplicate customer in batch candidates:"
-                f" {candidate.customer_id_ext!r}"
+                f"duplicate customer in batch candidates: {candidate.customer_id_ext!r}"
             )
         seen_ids.add(candidate.customer_id)
         seen_exts.add(candidate.customer_id_ext)

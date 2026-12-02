@@ -55,8 +55,7 @@ class OutcomePatchRequest(BaseModel):  # type: ignore[explicit-any]  # inherited
         AfterValidator(_require_offset),
         Field(
             description=(
-                "Event moment with an explicit UTC offset;"
-                " the Telco dataset has none"
+                "Event moment with an explicit UTC offset; the Telco dataset has none"
             )
         ),
     ] = None

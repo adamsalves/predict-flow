@@ -91,9 +91,7 @@ def register_error_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(DomainError)
-    async def domain_error_handler(
-        request: Request, exc: DomainError
-    ) -> JSONResponse:
+    async def domain_error_handler(request: Request, exc: DomainError) -> JSONResponse:
         # Domain error messages are part of the API contract: services
         # must phrase them client-safe (no payload, features or internals).
         return error_response(

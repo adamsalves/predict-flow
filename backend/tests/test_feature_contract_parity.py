@@ -60,6 +60,4 @@ def test_registry_format_matches_training() -> None:
     )
     assert model_loader.MODEL_FILENAME == training.publication.MODEL_FILENAME
     assert model_loader.MANIFEST_FILENAME == training.publication.MANIFEST_FILENAME
-    assert set(model_loader._RECORD_FIELDS) == set(
-        training.publication._RECORD_FIELDS
-    )
+    assert set(model_loader._RECORD_FIELDS) == set(training.publication._RECORD_FIELDS)

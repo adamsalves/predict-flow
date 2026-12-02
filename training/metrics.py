@@ -140,9 +140,7 @@ def calibration_table(
     return tuple(rows)
 
 
-def evaluate_split(
-    y_true: FloatArray, y_prob: FloatArray, seed: int
-) -> SplitMetrics:
+def evaluate_split(y_true: FloatArray, y_prob: FloatArray, seed: int) -> SplitMetrics:
     """Full metric set for one split. ``seed`` derives the bootstrap stream."""
     return SplitMetrics(
         roc_auc=_metric_with_ci(y_true, y_prob, _roc_auc, seed),

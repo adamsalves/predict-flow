@@ -30,9 +30,7 @@ def _key() -> str:
     return f"test-{uuid.uuid4()}"
 
 
-def _post(
-    client: TestClient, key: str, customer: str | None = None
-) -> httpx.Response:
+def _post(client: TestClient, key: str, customer: str | None = None) -> httpx.Response:
     payload = dict(SAMPLE_INPUT)
     if customer is not None:
         payload["customer_id_ext"] = customer
@@ -171,9 +169,7 @@ def test_concurrent_distinct_customers_all_persist_consistently(
     try:
         with Session(engine) as session:
             rows = session.scalars(
-                select(ChurnPrediction).where(
-                    ChurnPrediction.idempotency_key.in_(keys)
-                )
+                select(ChurnPrediction).where(ChurnPrediction.idempotency_key.in_(keys))
             ).all()
             current_per_customer = session.scalar(
                 select(func.count(ChurnPrediction.id))

@@ -31,9 +31,7 @@ EXPLANATION_BY_MODEL: dict[str, dict[str, str]] = {
 
 
 def _descriptor() -> dict[str, object]:
-    descriptor: dict[str, object] = json.loads(
-        _SCHEMA_PATH.read_text(encoding="utf-8")
-    )
+    descriptor: dict[str, object] = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
     return descriptor
 
 

@@ -124,23 +124,19 @@ DETERMINISM_NOTE = (
 
 def _git_info() -> tuple[str, bool | None]:
     try:
-        commit = (
-            subprocess.run(
-                ["git", "rev-parse", "HEAD"],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            .stdout.strip()
-        )
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
         dirty = (
             subprocess.run(
                 ["git", "status", "--porcelain"],
                 capture_output=True,
                 text=True,
                 check=True,
-            )
-            .stdout.strip()
+            ).stdout.strip()
             != ""
         )
         return commit, dirty
@@ -352,9 +348,7 @@ def train(
         pipeline = build_pipeline(candidate.model, candidate.hyperparameters, seed=seed)
         fit_started = time.perf_counter()
         pipeline.fit(calibration_split.fit[feature_names], y_fit)
-        duration_fit_by_candidate[candidate.name] = (
-            time.perf_counter() - fit_started
-        )
+        duration_fit_by_candidate[candidate.name] = time.perf_counter() - fit_started
 
         calibrators = fit_candidate_calibrators(
             pipeline, calibration_split.calibration[feature_names], y_cal
@@ -485,8 +479,7 @@ def _print_summary(
     print(line(test_metrics.brier, "brier  "))
     print(f"durations: total={duration_total:.2f}s")
     print(
-        f"artifacts: {version_dir / MODEL_FILENAME}, "
-        f"{version_dir / MANIFEST_FILENAME}"
+        f"artifacts: {version_dir / MODEL_FILENAME}, {version_dir / MANIFEST_FILENAME}"
     )
     print(f"published digest (trusted registry): {registry_digest}")
 

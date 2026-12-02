@@ -59,9 +59,7 @@ def test_probability_out_of_range_rejected(
     db_session: Session, probability: float
 ) -> None:
     customer = _customer(db_session, "C-P")
-    db_session.add(
-        _prediction(customer.id, churn_probability=probability)
-    )
+    db_session.add(_prediction(customer.id, churn_probability=probability))
     with pytest.raises(IntegrityError):
         db_session.flush()
 
@@ -107,23 +105,17 @@ def test_schema_digest_must_be_hex64(db_session: Session, digest: str) -> None:
 def test_idempotency_key_normalized(db_session: Session, key: str) -> None:
     customer = _customer(db_session, "C-IK")
     db_session.add(
-        _prediction(
-            customer.id, idempotency_key=key, request_payload_sha256="c" * 64
-        )
+        _prediction(customer.id, idempotency_key=key, request_payload_sha256="c" * 64)
     )
     with pytest.raises(IntegrityError):
         db_session.flush()
 
 
 @pytest.mark.parametrize("digest", ["xyz", "A" * 64, "a" * 63])
-def test_request_payload_sha256_must_be_hex64(
-    db_session: Session, digest: str
-) -> None:
+def test_request_payload_sha256_must_be_hex64(db_session: Session, digest: str) -> None:
     customer = _customer(db_session, "C-PH")
     db_session.add(
-        _prediction(
-            customer.id, idempotency_key="k-1", request_payload_sha256=digest
-        )
+        _prediction(customer.id, idempotency_key="k-1", request_payload_sha256=digest)
     )
     with pytest.raises(IntegrityError):
         db_session.flush()
@@ -151,8 +143,7 @@ def test_factors_must_be_object(db_session: Session) -> None:
     with pytest.raises(IntegrityError):
         db_session.execute(
             sa.text(
-                "UPDATE churn_predictions SET factors = '[1, 2]'::jsonb"
-                " WHERE id = :id"
+                "UPDATE churn_predictions SET factors = '[1, 2]'::jsonb WHERE id = :id"
             ),
             {"id": prediction.id},
         )

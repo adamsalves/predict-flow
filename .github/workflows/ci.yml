@@ -49,6 +49,10 @@ jobs:
         run: python scripts/check_dependency_parity.py
       - name: Verificar proteção de artefatos
         run: bash scripts/check_artifact_ignores.sh
+      # Título do PR (pull_request) ou do commit de HEAD (push/workflow_call)
+      # em Conventional Commits — o título do squash vira a mensagem do merge.
+      - name: Título em Conventional Commits
+        run: python scripts/check_commit_title.py --event "$GITHUB_EVENT_PATH"
       - name: pip-audit (CVEs no ambiente instalado)
         run: pip-audit --progress-spinner off
       - name: pytest

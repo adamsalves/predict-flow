@@ -10,6 +10,9 @@ on:
     # Segunda-feira 06:00 UTC.
     - cron: "0 6 * * 1"
 
+permissions:
+  contents: read
+
 jobs:
   pip-audit:
     runs-on: ubuntu-latest

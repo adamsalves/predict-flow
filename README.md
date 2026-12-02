@@ -287,7 +287,7 @@ Sem `DATABASE_URL`, os testes que exigem Postgres pulam automaticamente (seção
 Os ambientes são reprodutíveis a partir de locks compilados com pip-tools (ADR-0017), em `backend/`:
 
 - `requirements.txt` — runtime de produção (é o que a imagem Docker instala, sem deps de teste);
-- `requirements-dev.txt` — runtime + testes, ruff, mypy, pre-commit e pip-tools;
+- `requirements-dev.txt` — runtime + testes, ruff, mypy, pre-commit, pytest-cov e pip-tools;
 - `requirements-train.txt` — runtime + dependências de treino.
 
 scikit-learn, joblib e shap são bibliotecas compartilhadas entre treino e serving (o treino serializa `model.joblib` e o serving carrega via `joblib.load` e gera explicações com SHAP): as versões exatas vivem no lock de runtime e a paridade entre treino e serving é verificada automaticamente.
@@ -299,13 +299,13 @@ docker run --rm -v "$PWD/backend:/src" -w /src python:3.12-slim \
   sh -c 'pip install "pip-tools==7.5.1" "click<8.2" && pip-compile requirements.in && pip-compile requirements-dev.in && pip-compile requirements-train.in'
 ```
 
-Qualidade local (gate da CI = ruff + ruff format + mypy + pytest + checks de paridade e proteção): o comando único da raiz é o `scripts/check_gates.sh` — instalação dos hooks e uso em [Gates locais](#gates-locais-pre-commit--script-único). Os comandos individuais continuam disponíveis:
+Qualidade local (gate da CI = ruff + ruff format + mypy + pytest com cobertura + checks de paridade e proteção): o comando único da raiz é o `scripts/check_gates.sh` — instalação dos hooks e uso em [Gates locais](#gates-locais-pre-commit--script-único). Os comandos individuais continuam disponíveis:
 
 ```bash
 ruff check .
 ruff format --check .
 mypy
-pytest
+pytest --cov --cov-report=term   # gate de cobertura: fail_under=90 (pyproject); baseline 95% medido em 2026-12-02
 python scripts/check_dependency_parity.py
 bash scripts/check_artifact_ignores.sh
 ```

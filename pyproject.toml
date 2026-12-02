@@ -28,3 +28,23 @@ mypy_path = ["backend", "."]
 [[tool.mypy.overrides]]
 module = ["sklearn", "sklearn.*", "joblib", "shap"]
 ignore_missing_imports = true
+
+[tool.coverage.run]
+# Only backend/app is measured: this gate guards the served code.
+# training/ stays outside the profile by decision (not an accident) —
+# it is exercised by its own tests, and the serving-vs-training contract
+# is pinned separately by the parity tests, not by line coverage.
+source = ["backend/app"]
+
+[tool.coverage.report]
+# Deterministic floor (issue #65, PR C). Baseline measured 2026-12-02 with
+# `pytest --cov` on 343 passed + 1 skipped: 95% (1677 statements, 76 missed;
+# weakest file: services/customers.py at 85%). 90 leaves room for new
+# modules while any real regression of the suite trips the gate; ratchet
+# upward deliberately, never by editing this number to make a diff pass.
+fail_under = 90
+show_missing = true
+exclude_also = [
+  # Import-only guards: the body never runs at runtime on purpose.
+  "if TYPE_CHECKING:",
+]

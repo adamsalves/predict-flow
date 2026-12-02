@@ -27,4 +27,4 @@ ruff format --check .
 mypy
 python scripts/check_dependency_parity.py
 bash scripts/check_artifact_ignores.sh
-pytest -q
+pytest -q --cov --cov-report=term

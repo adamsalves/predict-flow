@@ -111,7 +111,11 @@ def _attributes(
 
 
 def _seed_customer(
-    maker: sessionmaker[Session], ext: str, attributes: dict[str, JsonValue]
+    maker: sessionmaker[Session],
+    ext: str,
+    attributes: dict[str, JsonValue],
+    *,
+    origin: DataOrigin = ORIGIN,
 ) -> uuid.UUID:
     """Register the identity and seed its current feature_snapshot."""
     with maker() as session:
@@ -119,7 +123,7 @@ def _seed_customer(
         upsert_service_snapshot(
             session,
             customer_id=customer.id,
-            data_origin=ORIGIN,
+            data_origin=origin,
             service_type=FEATURE_SNAPSHOT_SERVICE_TYPE,
             attributes=attributes,
         )
@@ -660,25 +664,71 @@ def test_cli_dry_run_persists_nothing_and_matches_real_identity(
     assert row.payload_digest == expected_digest
 
 
+def test_cli_origin_flag_selects_the_universe_and_labels_rows(
+    cli_env: Configure,
+    cli_db: sessionmaker[Session],
+    cli_cleanup: Cleanup,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--origin`` wiring (prova 2/7): the flag selects the universe of
+    that origin only and labels every recorded row with it — a
+    prospective snapshot never leaks into a demo_backfill batch."""
+    cli_env()
+    demo_id = _seed_customer(
+        cli_db, "cli-og-000", _attributes(), origin=DataOrigin.DEMO_BACKFILL
+    )
+    prospective_id = _seed_customer(cli_db, "cli-og-001", _attributes())
+    key = "cli-origin-flag"
+    batch_id = _expected_batch_id(DataOrigin.DEMO_BACKFILL, "v1", key)
+    cli_cleanup.batches.append(batch_id)
+    cli_cleanup.customers.extend([demo_id, prospective_id])
+    argv = ["--batch-key", key, "--origin", DataOrigin.DEMO_BACKFILL.value]
+
+    assert cli_batch.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "items: 1/1 scored, 0 failed, 1 activated" in out
+    row = _batch_row(cli_db, batch_id)
+    assert row.data_origin is DataOrigin.DEMO_BACKFILL
+    (prediction,) = _batch_predictions(cli_db, batch_id)
+    assert prediction.customer_id == demo_id
+    assert prediction.data_origin is DataOrigin.DEMO_BACKFILL
+    # history rows carry no simulated outcome window (D4/D6 of #10)
+    assert prediction.outcome_window_start is None
+    assert prediction.outcome_window_end is None
+
+
 def test_cli_env_model_version_reaches_the_engine(
     cli_env: Configure,
     cli_db: sessionmaker[Session],
     cli_cleanup: Cleanup,
 ) -> None:
     """Config wiring (prova 7): ``MODEL_VERSION`` travels env→settings→
-    CLI default→loader→engine — the batch row records the v2 artifact
-    and the identity derives from the loaded manifest, not a flag."""
+    CLI default→loader→engine, and an explicit ``--model-version``
+    overrides the default — the batch row records the artifact actually
+    loaded and the identity derives from its manifest, not a flag."""
     cli_env(model_version="v2")
-    seeded = _seed_customer(cli_db, "cli-env-000", _attributes())
-    key = "cli-envmodel"
-    batch_id = _expected_batch_id(ORIGIN, "v2", key)
-    cli_cleanup.batches.append(batch_id)
-    cli_cleanup.customers.append(seeded)
+    env_seeded = _seed_customer(cli_db, "cli-env-000", _attributes())
+    env_key = "cli-envmodel"
+    env_batch = _expected_batch_id(ORIGIN, "v2", env_key)
+    cli_cleanup.batches.append(env_batch)
+    cli_cleanup.customers.append(env_seeded)
 
-    assert cli_batch.main(["--batch-key", key]) == 0
-    row = _batch_row(cli_db, batch_id)
+    assert cli_batch.main(["--batch-key", env_key]) == 0
+    row = _batch_row(cli_db, env_batch)
     assert row.model_version == "v2"
-    assert row.id == batch_id
+    assert row.id == env_batch
+
+    cli_env()  # back to the v1 default; the flag overrides it
+    flag_seeded = _seed_customer(cli_db, "cli-flag-000", _attributes())
+    flag_key = "cli-flagmodel"
+    flag_batch = _expected_batch_id(ORIGIN, "v2", flag_key)
+    cli_cleanup.batches.append(flag_batch)
+    cli_cleanup.customers.append(flag_seeded)
+
+    assert cli_batch.main(["--batch-key", flag_key, "--model-version", "v2"]) == 0
+    flag_row = _batch_row(cli_db, flag_batch)
+    assert flag_row.model_version == "v2"
+    assert flag_row.id == flag_batch
 
 
 def test_cli_env_chunk_size_reaches_the_engine(

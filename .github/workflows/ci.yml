@@ -27,8 +27,10 @@ jobs:
       # Credenciais de demo local (ADR-0010); não são segredos.
       DATABASE_URL: postgresql+psycopg://predict:predict@localhost:5432/predict_flow
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: actionlint (lint dos workflows)
+        uses: docker://rhysd/actionlint:1.7.12
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
@@ -47,8 +49,18 @@ jobs:
         run: python scripts/check_dependency_parity.py
       - name: Verificar proteção de artefatos
         run: bash scripts/check_artifact_ignores.sh
+      - name: pip-audit (CVEs no ambiente instalado)
+        run: pip-audit --progress-spinner off
       - name: pytest
         run: pytest -q --cov --cov-report=term
+      # O serviço db sobe vazio: migra até head e depois compara os models
+      # contra as migrações — qualquer diff de schema não coberto por
+      # migração falha o gate (drift modelo↔migração).
+      - name: alembic check (drift modelo ↔ migração)
+        working-directory: backend
+        run: |
+          alembic upgrade head
+          alembic check
       - name: Smoke de treino (seleção LR/RF + gate)
         run: python -m training.train --version ci-smoke --output-dir /tmp/pf-models
       - name: Smoke da API com o artefato real (carregar → predizer)

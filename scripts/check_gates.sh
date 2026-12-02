@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# The single deterministic pre-push gate for predict-flow, run from the repo
-# root. Mirrors the CI job order (ci.yml) and stops at the first failure:
+# The single deterministic pre-push gate for predict-flow, run from the
+# repo root. Stops at the first failure:
 #
 #   ruff check . -> ruff format --check . -> mypy ->
-#   dependency parity -> artifact ignores -> pytest -q
+#   dependency parity -> artifact ignores -> pytest -q --cov
+#
+# Local subset of the CI pipeline: everything that runs without a
+# Postgres service, the network, or the GitHub event context. CI-only
+# gates this script does not run: actionlint (Docker image), pip-audit
+# (full installed env), alembic check (service Postgres), and the
+# commit-title lint (GitHub event context).
 #
 # Requires the dev environment on PATH (`.venv/bin/activate` or
 # `.venv/bin` prepended below). pytest needs a Postgres available via

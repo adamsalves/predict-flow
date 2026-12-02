@@ -7,6 +7,10 @@
 # happens the commit aborts — re-stage the touched files and commit again
 # (standard pre-commit behavior). The full pre-push equivalent, including
 # mypy, dependency parity and pytest, is `bash scripts/check_gates.sh`.
+
+# `pre-commit install` installs both stages: pre-commit (style gates on the
+# touched files) and commit-msg (conventional-commit title, local hook below).
+default_install_hook_types: [pre-commit, commit-msg]
 repos:
   # rev is aligned with the ruff pin in backend/requirements-dev.txt.
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -23,3 +27,13 @@ repos:
       - id: check-yaml
       - id: check-json
       - id: check-added-large-files
+  # Conventional Commits title without Node (issue #65, PR E). The script is
+  # stdlib-only, so the host `python3` (>= 3.10) is enough — verified on the
+  # maintainer's machine before enabling this hook.
+  - repo: local
+    hooks:
+      - id: conventional-commit-title
+        name: conventional commit title
+        language: system
+        entry: python3 scripts/check_commit_title.py --file
+        stages: [commit-msg]

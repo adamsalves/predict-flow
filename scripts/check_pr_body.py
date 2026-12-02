@@ -13,18 +13,21 @@ both rules into a deterministic gate:
   `resolve(s|d)`, optionally `:` before `#N`) OUTSIDE code spans, the script
   fetches each referenced issue from the GitHub API (stdlib `urllib`, token
   from `GH_TOKEN`/`GITHUB_TOKEN`) and fails when the issue body still has any
-  unchecked `- [ ]` checkbox. It passes with a warning when the issue has no
-  open criteria (a legitimate closing PR), when the issue is already closed,
-  or when the issue cannot be verified at all (404, other HTTP statuses,
-  network errors) — unverifiable outcomes never block the PR, the warning
-  stays in the log. A missing `GITHUB_REPOSITORY` still fails (deterministic
-  environment error, not a transient one).
+  unchecked `- [ ]` checkbox outside code spans. It passes with a warning
+  when the issue has no open criteria (a legitimate closing PR), when the
+  issue is already closed, or when the issue cannot be verified at all
+  (404, other HTTP statuses, network errors) — unverifiable outcomes never
+  block the PR, the warning stays in the log. A missing `GITHUB_REPOSITORY`
+  still fails (deterministic environment error, not a transient one).
 
 Code spans are removed before the keyword scan (inline `` ` `` spans and
 fenced blocks): `Closes #N` inside backticks is the consented template-gate
 pattern for partial PRs of a multi-PR issue (incident #57 lesson) and must
 not trigger the check. The same stripped view feeds the section check, so a
-section hidden inside a code span does not count either.
+section hidden inside a code span does not count either. The fetched issue
+body is scanned for checkboxes under the same stripped view: an unchecked
+`- [ ]` inside a fence or inline span in the issue is template/example
+text, not open criteria.
 
 Modes:
 - `--event PATH`: read a GitHub `pull_request` event JSON payload and lint
@@ -201,7 +204,7 @@ def check_body(
             continue
         if not isinstance(issue_body, str):
             issue_body = ""
-        if has_open_checkboxes(issue_body):
+        if has_open_checkboxes(strip_code_spans(issue_body)):
             failures.append(
                 f"issue #{number} is open and its body still has unchecked "
                 "'- [ ]' criteria: a raw closing keyword here would close the "

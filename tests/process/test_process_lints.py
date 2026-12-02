@@ -311,6 +311,30 @@ def test_has_open_checkboxes(text: str, expected: bool) -> None:
     assert check_pr_body.has_open_checkboxes(text) is expected
 
 
+@pytest.mark.parametrize(
+    "issue_body",
+    [
+        "exemplo:\n```\n- [ ] critério\n```",
+        "exemplo: `- [ ] critério`",
+    ],
+)
+def test_body_issue_checkbox_inside_code_span_is_ignored(issue_body: str) -> None:
+    """A `- [ ]` inside a fence/inline span in the ISSUE is example text."""
+    fetch = make_fetch((200, {"state": "open", "body": issue_body}))
+    body = f"{SECTION}\n\nCloses #65"
+    assert check_pr_body.check_body(body, fetch=fetch, repo="o/r") == 0  # type: ignore[arg-type]
+    assert fetch.calls == [65]  # type: ignore[attr-defined]
+
+
+def test_body_issue_real_checkbox_after_fence_still_fails() -> None:
+    """The issue-body strip is not overzealous: real criteria still count."""
+    fetch = make_fetch(
+        (200, {"state": "open", "body": "```md\nexemplo\n```\n\n- [ ] critério real"})
+    )
+    body = f"{SECTION}\n\nCloses #65"
+    assert check_pr_body.check_body(body, fetch=fetch, repo="o/r") == 1  # type: ignore[arg-type]
+
+
 def test_strip_code_spans_removes_fences_and_inline() -> None:
     text = (
         "antes `Closes #1` meio\n```py\nCloses #2\n```\n"

@@ -51,6 +51,14 @@ jobs:
         run: pip-audit --progress-spinner off
       - name: pytest
         run: pytest -q --cov --cov-report=term
+      # O serviço db sobe vazio: migra até head e depois compara os models
+      # contra as migrações — qualquer diff de schema não coberto por
+      # migração falha o gate (drift modelo↔migração).
+      - name: alembic check (drift modelo ↔ migração)
+        working-directory: backend
+        run: |
+          alembic upgrade head
+          alembic check
       - name: Smoke de treino (seleção LR/RF + gate)
         run: python -m training.train --version ci-smoke --output-dir /tmp/pf-models
       - name: Smoke da API com o artefato real (carregar → predizer)

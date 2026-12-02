@@ -109,6 +109,18 @@ def test_title_rejections_name_the_rule() -> None:
     )
 
 
+def test_revert_with_wip_inside_original_is_accepted() -> None:
+    """`git revert` preserves the original subject verbatim (docstring)."""
+    assert check_commit_title.validate_title('Revert "feat: fix TODO handling"') == []
+    assert check_commit_title.validate_title('Revert "WIP: draft of the gate"') == []
+
+
+def test_conventional_title_with_wip_is_still_rejected() -> None:
+    """The Revert exemption does not leak to conventional titles."""
+    errors = check_commit_title.validate_title("chore: WIP x")
+    assert any("WIP/TODO" in error for error in errors)
+
+
 def test_file_mode_reads_first_line(tmp_path: Path) -> None:
     message = tmp_path / "COMMIT_EDITMSG"
     message.write_text("chore(repo): ok\n\nbody\n", encoding="utf-8")

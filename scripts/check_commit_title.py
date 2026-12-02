@@ -18,7 +18,8 @@ Rules enforced:
 - subject is required after `type:` / `type(scope):`;
 - the subject must not end with a period;
 - the title must not contain the WIP/TODO markers (case-insensitive, word
-  boundary, so `worktodo` stays valid).
+  boundary, so `worktodo` stays valid); the `Revert "<original>"` form is
+  exempt from this scan — the original subject is accepted as-is.
 
 Modes:
 - positional TITLE: validate the given title (CI / manual use);
@@ -106,7 +107,10 @@ def validate_title(title: str) -> list[str]:
         if subject.endswith("."):
             errors.append("subject must not end with a period")
 
-    if WIP_RE.search(stripped):
+    # `Revert "<original>"` is accepted as-is (docstring): the original
+    # subject may predate this gate, so the WIP/TODO scan applies only to
+    # conventional titles.
+    if revert_match is None and WIP_RE.search(stripped):
         errors.append("title must not contain the WIP/TODO markers")
     return errors
 

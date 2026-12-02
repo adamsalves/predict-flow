@@ -28,7 +28,7 @@ jobs:
       VERSION: v${{ inputs.version }}
       OWNER: ${{ github.repository_owner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: main
           fetch-depth: 0
@@ -88,6 +88,9 @@ jobs:
           PRS=$(grep -oP '\(#\d+\)' /tmp/subjects.txt | grep -oP '\d+' | sort -un || true)
           if [ -n "$PRS" ]; then
             for pr in $PRS; do
+              # Aspas simples são obrigatórias: $owner/$repo/$n são literais para
+              # o shell (o gh -f recebe a query crua). Não é expansão pendente.
+              # shellcheck disable=SC2016
               if ! refs=$(gh api graphql \
                 -f query='query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){closingIssuesReferences(first:20){nodes{number title}}}}}' \
                 -F owner="$OWNER" -F repo="$REPO" -F n="$pr" \

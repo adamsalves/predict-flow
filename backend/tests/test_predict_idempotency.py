@@ -102,13 +102,9 @@ def test_negative_zero_replays_as_positive_zero(
     """-0.0 and 0.0 are the same charge: the schema normalizes the sign, so
     the canonical hash matches and the retry replays instead of 409."""
     key = _key()
-    first = _predict(
-        predict_client, {**SAMPLE_INPUT, "MonthlyCharges": -0.0}, key
-    )
+    first = _predict(predict_client, {**SAMPLE_INPUT, "MonthlyCharges": -0.0}, key)
     assert first.status_code == 201
-    replay = _predict(
-        predict_client, {**SAMPLE_INPUT, "MonthlyCharges": 0.0}, key
-    )
+    replay = _predict(predict_client, {**SAMPLE_INPUT, "MonthlyCharges": 0.0}, key)
     assert replay.status_code == 200
     assert replay.json() == first.json()
     assert _count_by_key(migrated_db_url, key) == 1
@@ -119,9 +115,7 @@ def test_same_key_with_different_payload_conflicts(
 ) -> None:
     key = _key()
     assert _predict(predict_client, dict(SAMPLE_INPUT), key).status_code == 201
-    resp = _predict(
-        predict_client, {**SAMPLE_INPUT, "tenure": 24}, key
-    )
+    resp = _predict(predict_client, {**SAMPLE_INPUT, "tenure": 24}, key)
     assert resp.status_code == 409
     assert resp.json()["error"]["code"] == "idempotency_conflict"
     assert _count_by_key(migrated_db_url, key) == 1

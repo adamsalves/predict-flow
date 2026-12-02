@@ -34,9 +34,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         model_path=Path(current.MODEL_PATH),
         model_version=current.MODEL_VERSION,
         registry_path=(
-            Path(current.MODEL_REGISTRY_PATH)
-            if current.MODEL_REGISTRY_PATH
-            else None
+            Path(current.MODEL_REGISTRY_PATH) if current.MODEL_REGISTRY_PATH else None
         ),
     )
     # Inference concurrency ceiling (issue #9, ADR-0012): excess requests

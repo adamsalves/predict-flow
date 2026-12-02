@@ -42,8 +42,15 @@ def test_page_params_defaults_and_bounds() -> None:
 def _seed_customers(session: Session) -> list[Customer]:
     base = datetime(2026, 1, 1, tzinfo=UTC)
     # Ties are forced: three customers share T1, two share T2, two share T3.
-    stamps = [base, base, base, base.replace(day=2), base.replace(day=2),
-              base.replace(day=3), base.replace(day=3)]
+    stamps = [
+        base,
+        base,
+        base,
+        base.replace(day=2),
+        base.replace(day=2),
+        base.replace(day=3),
+        base.replace(day=3),
+    ]
     customers = [
         Customer(customer_id_ext=f"cust-{index}", created_at=stamp)
         for index, stamp in enumerate(stamps)

@@ -34,8 +34,10 @@ def get_session() -> Generator[Session, None, None]:
 
 def to_psycopg_dsn(url: str) -> str:
     """Convert a SQLAlchemy URL to a libpq DSN usable by psycopg."""
-    return make_url(url).render_as_string(hide_password=False).replace(
-        "postgresql+psycopg://", "postgresql://"
+    return (
+        make_url(url)
+        .render_as_string(hide_password=False)
+        .replace("postgresql+psycopg://", "postgresql://")
     )
 
 

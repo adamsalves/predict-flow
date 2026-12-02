@@ -5,6 +5,7 @@ Revises: 72b406a0c873
 Create Date: 2026-11-26 09:30:00.000000
 
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -35,8 +36,7 @@ def upgrade() -> None:
     op.create_check_constraint(
         "request_payload_sha256_hex",
         "churn_predictions",
-        "request_payload_sha256 IS NULL"
-        " OR request_payload_sha256 ~ '^[0-9a-f]{64}$'",
+        "request_payload_sha256 IS NULL OR request_payload_sha256 ~ '^[0-9a-f]{64}$'",
     )
     op.create_check_constraint(
         "idempotency_key_payload_paired",

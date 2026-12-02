@@ -70,9 +70,7 @@ def canonical_payload_hash(
         "expected_version": expected_version,
         "hash_version": CANONICAL_HASH_VERSION,
         "observed_at": (
-            None
-            if observed_at is None
-            else observed_at.astimezone(UTC).isoformat()
+            None if observed_at is None else observed_at.astimezone(UTC).isoformat()
         ),
         "prediction_id": str(prediction_id),
         "recorded_by": recorded_by,

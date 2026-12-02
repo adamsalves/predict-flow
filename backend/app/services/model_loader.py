@@ -158,9 +158,7 @@ def _verify_publication(version_dir: Path, registry_path: Path) -> TrustedPublic
     hashes, which the adjacent manifest alone could never detect.
     """
     if not registry_path.is_file():
-        raise ArtifactMissingError(
-            f"publication registry not found: {registry_path}"
-        )
+        raise ArtifactMissingError(f"publication registry not found: {registry_path}")
     records = _load_records(registry_path)
     artifact_sha256 = _sha256_file(version_dir / MODEL_FILENAME)
     manifest_sha256 = _sha256_file(version_dir / MANIFEST_FILENAME)
@@ -269,9 +267,7 @@ def _check_environment(manifest: ModelManifest) -> None:
 
 def _split_metrics_info(metrics: ManifestSplitMetrics) -> ModelInfoSplitMetrics:
     return ModelInfoSplitMetrics(
-        roc_auc=ModelInfoMetric(
-            value=metrics.roc_auc, ci95=metrics.roc_auc_ci95
-        ),
+        roc_auc=ModelInfoMetric(value=metrics.roc_auc, ci95=metrics.roc_auc_ci95),
         pr_auc=ModelInfoMetric(value=metrics.pr_auc, ci95=metrics.pr_auc_ci95),
         brier=ModelInfoMetric(value=metrics.brier, ci95=metrics.brier_ci95),
         base_rate=metrics.base_rate,
@@ -357,12 +353,8 @@ def load_active_model(
     model_file = version_dir / MODEL_FILENAME
     manifest_file = version_dir / MANIFEST_FILENAME
     if not version_dir.is_dir():
-        raise ArtifactMissingError(
-            f"model version directory not found: {version_dir}"
-        )
-    missing = [
-        path.name for path in (model_file, manifest_file) if not path.is_file()
-    ]
+        raise ArtifactMissingError(f"model version directory not found: {version_dir}")
+    missing = [path.name for path in (model_file, manifest_file) if not path.is_file()]
     if missing:
         raise ArtifactMissingError(
             f"version directory {version_dir} is missing: {', '.join(missing)}"

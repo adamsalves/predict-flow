@@ -110,9 +110,7 @@ def test_grouped_contributions_match_exact_computation() -> None:
     pipeline, df = _fit("lr")
     raw = _raw_row(df)
     explanation = explain_local(pipeline, raw, model_version="v", top_k=25)
-    assert {f.feature for f in explanation.factors} == {
-        spec.name for spec in FEATURES
-    }
+    assert {f.feature for f in explanation.factors} == {spec.name for spec in FEATURES}
     assert len(explanation.factors) == len(FEATURES)
 
     classifier = pipeline.named_steps["classifier"]
@@ -239,8 +237,9 @@ def test_json_descriptor_matches_pydantic_models() -> None:
     from app.schemas.explanation import ExplanationFactor, LocalExplanation
 
     descriptor = json.loads(
-        (Path(app.schemas.explanation.__file__).parent / "factors_schema.json")
-        .read_text(encoding="utf-8")
+        (
+            Path(app.schemas.explanation.__file__).parent / "factors_schema.json"
+        ).read_text(encoding="utf-8")
     )
     assert {f["name"] for f in descriptor["factor"]} == set(
         ExplanationFactor.model_fields

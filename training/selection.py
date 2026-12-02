@@ -129,8 +129,7 @@ def decide(
         if candidate.name == baseline_name:
             continue
         clear_win = (
-            candidate.val_metrics.pr_auc.ci_low
-            > baseline.val_metrics.pr_auc.ci_high
+            candidate.val_metrics.pr_auc.ci_low > baseline.val_metrics.pr_auc.ci_high
         )
         brier_veto = (
             candidate.val_metrics.brier.ci_low > baseline.val_metrics.brier.ci_high

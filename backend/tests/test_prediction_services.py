@@ -237,13 +237,9 @@ def test_concurrent_outcome_correction_detected(migrated_db_url: str) -> None:
         assert stored.outcome_version == 1  # no silent lost update
     finally:
         stale.execute(
-            sa.delete(ChurnPrediction).where(
-                ChurnPrediction.customer_id == customer.id
-            )
+            sa.delete(ChurnPrediction).where(ChurnPrediction.customer_id == customer.id)
         )
-        stale.execute(
-            sa.delete(Customer).where(Customer.id == customer.id)
-        )
+        stale.execute(sa.delete(Customer).where(Customer.id == customer.id))
         stale.commit()
         writer.close()
         stale.close()

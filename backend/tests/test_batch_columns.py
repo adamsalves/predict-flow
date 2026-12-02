@@ -75,9 +75,7 @@ def test_monthly_charges_rejects_non_numeric_feature(db_session: Session) -> Non
     live data is proven numeric (1407/1407 + 2/2), so silence would hide
     a contract break, not a known value."""
     customer = _customer(db_session, "C-MX")
-    prediction = _prediction(
-        customer.id, feature_snapshot={"MonthlyCharges": "abc"}
-    )
+    prediction = _prediction(customer.id, feature_snapshot={"MonthlyCharges": "abc"})
     db_session.add(prediction)
     with pytest.raises(DataError):
         db_session.flush()
@@ -97,14 +95,18 @@ def test_exposure_orders_missing_feature_last(db_session: Session) -> None:
     )
     db_session.add_all([scored_prediction, missing_prediction])
     db_session.flush()
-    rows = db_session.execute(
-        sa.text(
-            "SELECT id FROM churn_predictions"
-            " WHERE is_current AND customer_id IS NOT NULL"
-            " AND data_origin = 'prospective'"
-            " ORDER BY churn_probability * monthly_charges DESC NULLS LAST, id"
+    rows = (
+        db_session.execute(
+            sa.text(
+                "SELECT id FROM churn_predictions"
+                " WHERE is_current AND customer_id IS NOT NULL"
+                " AND data_origin = 'prospective'"
+                " ORDER BY churn_probability * monthly_charges DESC NULLS LAST, id"
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert rows == [scored_prediction.id, missing_prediction.id]
 
 

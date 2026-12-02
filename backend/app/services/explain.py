@@ -186,8 +186,7 @@ def explain_local(
         base, contributions = _tree_shap_contributions(classifier, x)
     else:
         raise ValueError(
-            "no explanation adapter for classifier "
-            f"{type(classifier).__name__}"
+            f"no explanation adapter for classifier {type(classifier).__name__}"
         )
 
     factors = [

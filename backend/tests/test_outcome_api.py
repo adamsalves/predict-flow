@@ -80,9 +80,12 @@ def test_patch_request_contract() -> None:
     )
     assert parsed.recorded_by == "analyst"
     assert parsed.observed_at is not None and parsed.observed_at.utcoffset()
-    assert OutcomePatchRequest(
-        actual_churn=False, expected_version=0, recorded_by="a"
-    ).observed_at is None
+    assert (
+        OutcomePatchRequest(
+            actual_churn=False, expected_version=0, recorded_by="a"
+        ).observed_at
+        is None
+    )
     for invalid in (
         {"observed_at": "2026-02-01T12:00:00"},  # naive datetime
         {"recorded_by": "   "},  # blank author
@@ -239,9 +242,7 @@ def test_mature_prospective_negative_is_accepted(
                 )
             )
             session.execute(
-                sa.delete(ChurnPrediction).where(
-                    ChurnPrediction.id == prediction_id
-                )
+                sa.delete(ChurnPrediction).where(ChurnPrediction.id == prediction_id)
             )
             session.execute(sa.delete(Customer).where(Customer.id == customer_id))
             session.commit()

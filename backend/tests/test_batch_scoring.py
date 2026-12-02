@@ -269,8 +269,7 @@ def test_happy_path_scores_activates_and_freezes_the_universe(
         assert item.failure_reason is None and prediction is not None
         assert prediction.is_current is True
         assert (
-            prediction.idempotency_key
-            == f"batch:{result.batch_id}:{item.customer_id}"
+            prediction.idempotency_key == f"batch:{result.batch_id}:{item.customer_id}"
         )
         assert prediction.batch_id == result.batch_id
 
@@ -453,9 +452,7 @@ def test_resume_retries_only_failed_items_then_activates(
     # zero duplicates: the two earlier predictions are the same rows, and
     # exactly one prediction exists per customer
     kept = {
-        item.churn_prediction_id
-        for item, _ in ledger
-        if item.customer_id_ext != victim
+        item.churn_prediction_id for item, _ in ledger if item.customer_id_ext != victim
     }
     assert kept == scored_before
     for _, cid in entries:
@@ -669,10 +666,7 @@ def test_prospective_batch_persists_simulated_outcome_window(
         # start is the row's own score_at, never a second clock reading
         assert prediction.outcome_window_start == prediction.score_at
         assert prediction.outcome_window_end is not None
-        assert (
-            prediction.outcome_window_end - prediction.score_at
-            == timedelta(days=90)
-        )
+        assert prediction.outcome_window_end - prediction.score_at == timedelta(days=90)
 
     monkeypatch.setenv("OUTCOME_WINDOW_DAYS", "7")
     get_settings.cache_clear()
@@ -689,10 +683,7 @@ def test_prospective_batch_persists_simulated_outcome_window(
         item, prediction = _ledger(batch_sessions, result.batch_id)[0]
         assert prediction is not None
         assert prediction.outcome_window_end is not None
-        assert (
-            prediction.outcome_window_end - prediction.score_at
-            == timedelta(days=7)
-        )
+        assert prediction.outcome_window_end - prediction.score_at == timedelta(days=7)
     finally:
         get_settings.cache_clear()
 
@@ -848,9 +839,7 @@ def test_concurrent_batches_arbitrated_by_the_current_constraint(
             barrier.wait(timeout=10)
             real_activate(session, origin, items)
 
-        monkeypatch.setattr(
-            "app.services.batch_scoring._activate", barrier_activate
-        )
+        monkeypatch.setattr("app.services.batch_scoring._activate", barrier_activate)
 
         def run(key: str) -> object:
             return run_scoring_batch(
@@ -877,9 +866,7 @@ def test_concurrent_batches_arbitrated_by_the_current_constraint(
             batch_id: _batch_row(factory, batch_id).status for batch_id in batch_ids
         }
         assert statuses[winner_id] is BatchStatus.COMPLETED
-        assert any(
-            status is not BatchStatus.COMPLETED for status in statuses.values()
-        )
+        assert any(status is not BatchStatus.COMPLETED for status in statuses.values())
     finally:
         engine.dispose()
 

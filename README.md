@@ -180,6 +180,35 @@ PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
   python -m app.cli.backfill --origin demo_backfill --limit 200
 ```
 
+## Batch scoring: `python -m app.cli.batch` (issue #18)
+
+Pontua o universo operacional de uma origem como batch reproduzível e retomável, no venv do host, **fora do processo Uvicorn** (ADR-0016) — reutiliza o mesmo gate de carga de modelo, universo e serviços de persistência da API:
+
+- **Universo (D13/D14)**: clientes com snapshot corrente (`valid_to IS NULL`) em `customer_services` com `service_type="feature_snapshot"` **na origem do batch**; o `attributes` carrega as 19 features do contrato com valores JSON tipados — convenção que a ingestão bulk via CSV da [#22](https://github.com/adamsalves/predict-flow/issues/22) passa a seguir ao popular `feature_snapshot`. Feature obrigatória ausente ou não-numérica → item `failed` com o motivo no relatório (nunca silencioso).
+- **Identidade e retomada (D2/ADR-0014)**: `--batch-key` define o `batch_id` determinístico (UUID5 de origem + modelo + chave) e o digest canônico (origem, `model_version`, conjunto ordenado de ids) é gravado no batch. A re-execução do **mesmo comando** retoma o ledger (re-tenta `pending`/`failed`) ou, com o batch já `completed`, reproduz o relatório sem escrever; universo divergente na retomada conflita — mudou o universo, nova chave.
+- **`--dry-run`** carrega o modelo e imprime a identidade (`batch_id`, digest, contagens do universo) sem persistir nada — a identidade impressa é a mesma que a execução real com a mesma chave grava.
+- **Chunks e autossaneamento (D3/D11)**: `BATCH_CHUNK_SIZE` (default 200) limita o trabalho não persistido que um crash pode perder; a gravação por item usa chave de idempotência (`uq_churn_predictions_idempotency_key`), então um crash entre o commit da predição e a marcação do ledger autossana na retomada, sem duplicar; a ativação das vigências é set-based e só acontece com o batch completo (incompleto nunca substitui a vigência anterior).
+- **Origem**: `--origin prospective` (default), `demo_backfill` ou `historical_test`; o universo e todas as linhas pontuadas recebem a origem declarada.
+
+| Exit | Significado |
+|---|---|
+| 0 | batch `completed` (0 falhas) ou replay no-op |
+| 2 | uso/domínio: argparse, falha de carga do modelo, conflito de digest na retomada, corrida de ativação |
+| 3 | batch `failed` por item — relatório lista ext+motivo; corrigir as snapshots e re-executar o mesmo comando retoma |
+| 4 | interrompido no write-path: batch permanece `scoring` — corrigir a snapshot ofensora e re-executar o **mesmo comando** (corrigir atributos não muda o digest, que cobre só origem + modelo + conjunto de ids) |
+| 1 | inesperado (traceback cru para diagnóstico) |
+
+```bash
+cd <raiz do monorepo>
+PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
+  DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
+  python -m app.cli.batch --batch-key jornada-2026-12 --dry-run
+PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
+  DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
+  BATCH_CHUNK_SIZE=50 \
+  python -m app.cli.batch --batch-key jornada-2026-12 --origin prospective
+```
+
 ## Testes
 
 Com Python 3.12+:

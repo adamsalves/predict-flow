@@ -158,16 +158,20 @@ def _reject_duplicates(ordered: Sequence[BatchCandidate]) -> None:
         seen_exts.add(candidate.customer_id_ext)
 
 
-def _batch_id(origin: DataOrigin, loaded: LoadedModel, batch_key: str) -> uuid.UUID:
-    """The deterministic id of a scoring batch (D9).
+def batch_id_from_key(
+    origin: DataOrigin, model_version: str, batch_key: str
+) -> uuid.UUID:
+    """The deterministic id of a scoring batch (issue #18, D9/D17).
 
     The name joins origin, model version and the caller's key — the
     complete identity of the payload — under a namespace that never
-    collides with the backfill's.
+    collides with the backfill's. Public so operators, tests and the
+    CLI's dry-run (D17) recompute the exact identity the engine records
+    without duplicating the namespace.
     """
     return uuid.uuid5(
         SCORING_NAMESPACE,
-        f"predict-flow:scoring:{origin.value}:{loaded.model_version}:{batch_key}",
+        f"predict-flow:scoring:{origin.value}:{model_version}:{batch_key}",
     )
 
 
@@ -544,7 +548,7 @@ def run_scoring_batch(
         model_version=loaded.model_version,
         customer_ids=[c.customer_id_ext for c in ordered],
     )
-    batch_id = _batch_id(origin, loaded, batch_key)
+    batch_id = batch_id_from_key(origin, loaded.model_version, batch_key)
 
     with session_factory() as session:
         batch = session.get(Batch, batch_id)

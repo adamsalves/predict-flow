@@ -23,6 +23,20 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, DataOrigin, JsonValue, data_origin_enum
 
+# The batch scoring convention (issue #18, D13/ADR-0015 L19): the
+# operational feature source of a scoring batch is a *current*
+# ``customer_services`` row (``valid_to IS NULL``) in the batch's origin
+# whose ``service_type`` equals this constant, with ``attributes``
+# carrying the 19 serving-contract features as JSON values typed per
+# contract — numbers as numbers, strings as strings. The convention is
+# about contract honesty, not a runtime guarantee (measured behavior of
+# the serving transform: a numeric string like "89.5" scores and writes
+# fine — the transform coerces it — while a non-numeric value fails the
+# transform and lands the item in the batch ledger as ``failed`` with
+# the reason). Writers adopt the convention from issue #22's CSV
+# ingestion on; the batch universe (services/batch_universe.py) reads it.
+FEATURE_SNAPSHOT_SERVICE_TYPE = "feature_snapshot"
+
 
 class CustomerService(Base):
     __tablename__ = "customer_services"

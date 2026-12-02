@@ -39,6 +39,8 @@ jobs:
         run: pip install -r backend/requirements-dev.txt -r backend/requirements-train.txt
       - name: Ruff
         run: ruff check .
+      - name: Ruff format
+        run: ruff format --check .
       - name: mypy
         run: mypy
       - name: Verificar paridade de dependências treino/serving

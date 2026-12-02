@@ -10,3 +10,4 @@ ruff
 mypy
 pandas-stubs
 pip-tools
+pre-commit

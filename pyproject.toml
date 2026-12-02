@@ -30,8 +30,10 @@ module = ["sklearn", "sklearn.*", "joblib", "shap"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
-# Measured together with training so the serving-vs-training contract tests
-# report against one combined profile.
+# Only backend/app is measured: this gate guards the served code.
+# training/ stays outside the profile by decision (not an accident) —
+# it is exercised by its own tests, and the serving-vs-training contract
+# is pinned separately by the parity tests, not by line coverage.
 source = ["backend/app"]
 
 [tool.coverage.report]

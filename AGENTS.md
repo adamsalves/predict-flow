@@ -55,6 +55,8 @@ python scripts/check_dependency_parity.py   # paridade treino/serving (ADR-0017)
 bash scripts/check_artifact_ignores.sh      # artefatos/datasets fora do git e da imagem
 ```
 
+Implementer/agentes rodam `bash scripts/check_gates.sh` (o comando único pré-push, com `DATABASE_URL` de pé) antes de reportar pronto; hooks locais (`pre-commit install`) garantem estilo/formato no commit.
+
 ## Convenções de código
 
 ### Idioma

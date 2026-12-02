@@ -263,12 +263,31 @@ As explicações locais seguem o DTO estável da ADR-0018 (`backend/app/services
 
 **Rótulo histórico**: o manifesto e a saída do treino descrevem o Telco explicitamente como histórico, sem horizonte prospectivo — os scores são probabilidades do rótulo histórico, não "churn em X dias" (ADR-0009).
 
+## Gates locais (pre-commit + script único)
+
+Com as dependências instaladas (`pip install -r backend/requirements-dev.txt -r backend/requirements-train.txt`), habilite os hooks de estilo que rodam a cada commit:
+
+```bash
+pre-commit install
+```
+
+A cada commit, `ruff --fix`, `ruff format` e os hooks de higiene (trailing whitespace, newline final, YAML/JSON, arquivos grandes) rodam sobre os arquivos tocados. Hooks com auto-fix **podem reescrever arquivos**: o commit falha e os arquivos saem como modificados — basta re-adicionar e commitar de novo (`git add -u`), comportamento padrão do pre-commit; estilo/formato ficam garantidos no commit, sem gate manual.
+
+Antes do push, o gate completo é um comando único da raiz, na ordem da CI — `ruff check .` → `ruff format --check .` → `mypy` → paridade → proteção de artefatos → `pytest -q` —, falhando no primeiro erro. O pytest usa o `DATABASE_URL` do ambiente (exemplo com o Postgres local de pé na porta alternativa):
+
+```bash
+DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
+  bash scripts/check_gates.sh
+```
+
+Sem `DATABASE_URL`, os testes que exigem Postgres pulam automaticamente (seção [Testes](#testes)) — o gate fica verde, mas cobre menos.
+
 ## Qualidade e locks de dependências
 
 Os ambientes são reprodutíveis a partir de locks compilados com pip-tools (ADR-0017), em `backend/`:
 
 - `requirements.txt` — runtime de produção (é o que a imagem Docker instala, sem deps de teste);
-- `requirements-dev.txt` — runtime + testes, ruff, mypy e pip-tools;
+- `requirements-dev.txt` — runtime + testes, ruff, mypy, pre-commit e pip-tools;
 - `requirements-train.txt` — runtime + dependências de treino.
 
 scikit-learn, joblib e shap são bibliotecas compartilhadas entre treino e serving (o treino serializa `model.joblib` e o serving carrega via `joblib.load` e gera explicações com SHAP): as versões exatas vivem no lock de runtime e a paridade entre treino e serving é verificada automaticamente.
@@ -280,10 +299,11 @@ docker run --rm -v "$PWD/backend:/src" -w /src python:3.12-slim \
   sh -c 'pip install "pip-tools==7.5.1" "click<8.2" && pip-compile requirements.in && pip-compile requirements-dev.in && pip-compile requirements-train.in'
 ```
 
-Qualidade local (gate da CI = ruff + mypy + pytest + checks de paridade e proteção), tudo da raiz do monorepo:
+Qualidade local (gate da CI = ruff + ruff format + mypy + pytest + checks de paridade e proteção): o comando único da raiz é o `scripts/check_gates.sh` — instalação dos hooks e uso em [Gates locais](#gates-locais-pre-commit--script-único). Os comandos individuais continuam disponíveis:
 
 ```bash
 ruff check .
+ruff format --check .
 mypy
 pytest
 python scripts/check_dependency_parity.py

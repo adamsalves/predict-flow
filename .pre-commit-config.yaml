@@ -1,0 +1,25 @@
+# Local style gates for predict-flow. Install once after setting up the dev
+# environment (README, "Gates locais"):
+#
+#   pip install -r backend/requirements-dev.txt && pre-commit install
+#
+# Hooks run on every commit. Hooks with --fix may rewrite files; when that
+# happens the commit aborts — re-stage the touched files and commit again
+# (standard pre-commit behavior). The full pre-push equivalent, including
+# mypy, dependency parity and pytest, is `bash scripts/check_gates.sh`.
+repos:
+  # rev is aligned with the ruff pin in backend/requirements-dev.txt.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files

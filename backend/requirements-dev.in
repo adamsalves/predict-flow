@@ -10,5 +10,6 @@ ruff
 mypy
 pandas-stubs
 pip-tools
+pip-audit
 pre-commit
 pytest-cov

@@ -47,6 +47,8 @@ jobs:
         run: python scripts/check_dependency_parity.py
       - name: Verificar proteção de artefatos
         run: bash scripts/check_artifact_ignores.sh
+      - name: pip-audit (CVEs no ambiente instalado)
+        run: pip-audit --progress-spinner off
       - name: pytest
         run: pytest -q --cov --cov-report=term
       - name: Smoke de treino (seleção LR/RF + gate)

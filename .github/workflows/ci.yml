@@ -48,7 +48,7 @@ jobs:
       - name: Verificar proteção de artefatos
         run: bash scripts/check_artifact_ignores.sh
       - name: pytest
-        run: pytest -q
+        run: pytest -q --cov --cov-report=term
       - name: Smoke de treino (seleção LR/RF + gate)
         run: python -m training.train --version ci-smoke --output-dir /tmp/pf-models
       - name: Smoke da API com o artefato real (carregar → predizer)

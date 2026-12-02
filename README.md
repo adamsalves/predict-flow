@@ -271,7 +271,7 @@ Com as dependências instaladas (`pip install -r backend/requirements-dev.txt -r
 pre-commit install
 ```
 
-A cada commit, `ruff --fix`, `ruff format` e os hooks de higiene (trailing whitespace, newline final, YAML/JSON, arquivos grandes) rodam sobre os arquivos tocados. Hooks com auto-fix **podem reescrever arquivos**: o commit falha e os arquivos saem como modificados — basta re-adicionar e commitar de novo (`git add -u`), comportamento padrão do pre-commit; estilo/formato ficam garantidos no commit, sem gate manual.
+A cada commit, `ruff --fix`, `ruff format` e os hooks de higiene (trailing whitespace, newline final, YAML/JSON, arquivos grandes) rodam sobre os arquivos tocados, e o título da mensagem é validado no stage `commit-msg` (Conventional Commits, sem Node — seção [Lints de processo](#lints-de-processo)). Hooks com auto-fix **podem reescrever arquivos**: o commit falha e os arquivos saem como modificados — basta re-adicionar e commitar de novo (`git add -u`), comportamento padrão do pre-commit; estilo/formato ficam garantidos no commit, sem gate manual.
 
 Antes do push, o gate completo é um comando único da raiz, na ordem da CI — `ruff check .` → `ruff format --check .` → `mypy` → paridade → proteção de artefatos → `pytest -q` —, falhando no primeiro erro. O pytest usa o `DATABASE_URL` do ambiente (exemplo com o Postgres local de pé na porta alternativa):
 
@@ -311,6 +311,13 @@ bash scripts/check_artifact_ignores.sh
 ```
 
 Segurança e drift de schema também são gates da CI: `pip-audit` audita o ambiente instalado em cada PR (e em job semanal no `security.yml`, segunda-feira 06:00 UTC); `alembic check` (após `upgrade head`) falha se os models divergirem das migrações; e `actionlint` valida os workflows, com as actions de terceiros pinadas por SHA.
+
+## Lints de processo
+
+Título e corpo de PR/commit são validados mecanicamente, sem Node (issue #65). Os dois scripts são stdlib-only (nenhuma dependência nova) e o comportamento tem provas em `tests/process/`:
+
+- **Título em Conventional Commits** — `scripts/check_commit_title.py` valida `type(scope): subject` (types: feat, fix, docs, style, refactor, perf, test, chore, ci, build, revert), subject obrigatório, sem ponto final no subject e sem marcador `WIP`/`TODO` no título; o formato `Revert "<original>"` do `git revert` é aceito como está. Roda em dois lugares: no hook `commit-msg` do pre-commit (instalado junto pelo `pre-commit install`) e na CI sobre o título do PR (o título do squash vira a mensagem do merge; no evento `push`/`workflow_call` o subject do HEAD é o validado).
+- **Corpo do PR** — `scripts/check_pr_body.py`, no workflow `process-lints.yml`, exige a seção literal `## Critérios de aceite` do template e mecaniza a regra do incidente #57: um `Closes #N` / `Fixes #N` / `Resolves #N` cru no corpo (fora de code spans) é consultado na API do GitHub e **falha** se a issue ainda tiver qualquer critério `- [ ]` aberto — PR parcial de issue multi-PR usa `Part of #N` no corpo, ou o `Closes #N` dentro de code span (backticks/fence não disparam a consulta). Issue já fechada, 404 ou erro transitório de API passa com warning no log.
 
 ## Estrutura do monorepo
 

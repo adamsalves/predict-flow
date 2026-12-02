@@ -12,10 +12,12 @@ Exit codes (D16):
       (includes the resume digest conflict and the activation race);
   3 — the batch ended ``failed`` (per-item failures; the report lists
       them and the same command resumes);
-  4 — interrupted mid-run (``DBAPIError`` on the write path): the batch
-      row stays ``scoring`` — fix the offending snapshot and re-run the
-      SAME command (correcting attributes never changes the payload
-      digest, which covers only origin + model version + id set);
+  4 — interrupted by a database error (``DBAPIError``; the write path is
+      the usual source): a scoring run in progress keeps its batch row
+      in ``scoring`` — re-running the SAME command is safe in every case
+      (fix the offending snapshot to resume; correcting attributes never
+      changes the payload digest, which covers only origin + model
+      version + id set);
   1 — unexpected failure: the traceback is left raw for diagnosis.
 """
 
@@ -185,17 +187,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"batch aborted: {str(exc)}", file=sys.stderr)
         return _EXIT_USAGE
     except DBAPIError as exc:
-        # The engine leaves the row in ``scoring`` when the write path
-        # fails mid-run (finalize never ran); the ledger self-heals on
-        # the next identical run, so the message must classify the state
-        # instead of dumping a traceback (D16).
+        # A ``DBAPIError`` can surface from the universe fetch, the batch
+        # freeze or the write path mid-run — the message must not assert
+        # a state it cannot know: a mid-run failure does leave the batch
+        # row in ``scoring`` (finalize never ran) and the ledger
+        # self-heals on the next identical run, but a fetch failure has
+        # no batch row at all. Re-running the SAME command is safe in
+        # every case, so the message leads with that instead of dumping
+        # a traceback (D16; triage of PR #64).
         detail = str(exc).strip().splitlines()
         print(
-            f"batch interrupted mid-run ({exc.__class__.__name__}):"
+            f"batch interrupted by a database error"
+            f" ({exc.__class__.__name__}):"
             f" {detail[0] if detail else exc.__class__.__name__}."
-            " The batch row stays in 'scoring' — fix the offending feature"
-            " snapshot and re-run the SAME command to resume; correcting"
-            " snapshot attributes does not change the payload digest.",
+            " Re-running the SAME command is safe in every case: a scoring"
+            " run in progress keeps its batch row in 'scoring' — fix the"
+            " offending feature snapshot and re-run to resume (correcting"
+            " snapshot attributes does not change the payload digest); a"
+            " completed batch replays without writes.",
             file=sys.stderr,
         )
         return _EXIT_INTERRUPTED

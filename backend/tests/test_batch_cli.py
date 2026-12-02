@@ -554,9 +554,9 @@ def test_cli_invalid_value_interrupts_write_path_and_resumes(
 
     assert cli_batch.main(argv) == 4
     err = capsys.readouterr().err
-    assert "batch interrupted mid-run" in err
-    assert "stays in 'scoring'" in err
-    assert "re-run the SAME command" in err
+    assert "batch interrupted by a database error" in err
+    assert "Re-running the SAME command" in err
+    assert "keeps its batch row in 'scoring'" in err
     row = _batch_row(cli_db, batch_id)
     assert row.status is BatchStatus.SCORING
     items = {item.customer_id_ext: item for item in _items(cli_db, batch_id)}

@@ -195,7 +195,7 @@ Pontua o universo operacional de uma origem como batch reproduzível e retomáve
 | 0 | batch `completed` (0 falhas) ou replay no-op |
 | 2 | uso/domínio: argparse, falha de carga do modelo, conflito de digest na retomada, corrida de ativação |
 | 3 | batch `failed` por item — relatório lista ext+motivo; corrigir as snapshots e re-executar o mesmo comando retoma |
-| 4 | interrompido no write-path: batch permanece `scoring` — corrigir a snapshot ofensora e re-executar o **mesmo comando** (corrigir atributos não muda o digest, que cobre só origem + modelo + conjunto de ids) |
+| 4 | erro de banco (`DBAPIError` — o write-path é a origem usual): **re-executar o mesmo comando é seguro em todo caso** — uma corrida de scoring em andamento mantém o batch em `scoring` (corrigir a snapshot ofensora e re-executar retoma; corrigir atributos não muda o digest, que cobre só origem + modelo + conjunto de ids); batch `completed` re-executa sem escrever |
 | 1 | inesperado (traceback cru para diagnóstico) |
 
 ```bash

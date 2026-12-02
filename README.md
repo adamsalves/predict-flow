@@ -310,6 +310,8 @@ python scripts/check_dependency_parity.py
 bash scripts/check_artifact_ignores.sh
 ```
 
+Segurança e drift de schema também são gates da CI: `pip-audit` audita o ambiente instalado em cada PR (e em job semanal no `security.yml`, segunda-feira 06:00 UTC); `alembic check` (após `upgrade head`) falha se os models divergirem das migrações; e `actionlint` valida os workflows, com as actions de terceiros pinadas por SHA.
+
 ## Estrutura do monorepo
 
 Convenções de código, regras de contribuição e contexto para agentes de IA estão em [AGENTS.md](AGENTS.md).

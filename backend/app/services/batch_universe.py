@@ -14,8 +14,8 @@ Identity is resolved by the join itself: ``batch_items.customer_id`` is
 ``NOT NULL FK RESTRICT``, so the universe only contains registered
 customers — registering identities is not a caller step. Features are
 passed through as stored (D13): completeness is the scoring layer's
-concern, and a missing or ill-typed feature becomes a failed ledger item
-with its reason, never a silent drop or a rejected batch.
+concern, and a missing or non-numeric feature becomes a failed ledger
+item with its reason, never a silent drop or a rejected batch.
 """
 
 from __future__ import annotations

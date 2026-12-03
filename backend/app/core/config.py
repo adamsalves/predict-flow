@@ -31,6 +31,12 @@ class Settings(BaseSettings):  # type: ignore[explicit-any]
     # transactions — this ceiling bounds the unscored work a crash can
     # lose, never a queue.
     BATCH_CHUNK_SIZE: int = Field(default=200, ge=1)
+    # Contact capacity of the monthly-billing worklist (issue #18, D20):
+    # the default page size of GET /api/v1/worklist. ``ge=1`` rejects a
+    # capacity that would serve an empty top page; the default page may
+    # exceed the #40 page bound (100) by configuration — an explicit
+    # ``limit`` still obeys it.
+    WORKLIST_CAPACITY: int = Field(default=20, ge=1)
     MODEL_PATH: str = "/models"
     # Active model version (ADR-0003): activation and rollback are config
     # changes plus a process restart, never runtime hot-swaps.

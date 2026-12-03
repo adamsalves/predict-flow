@@ -14,8 +14,23 @@ from app.models.churn_prediction import ChurnPrediction
 from app.models.customer import Customer
 from app.models.customer_service import CustomerService
 from app.models.outcome_idempotency import OutcomeIdempotency
+from app.models.retention_action import (
+    ActionDecision,
+    ActionEventType,
+    ActionIdempotencyOperation,
+    ActionStatus,
+    ActionType,
+    RetentionAction,
+    RetentionActionEvent,
+    RetentionActionIdempotency,
+)
 
 __all__ = [
+    "ActionDecision",
+    "ActionEventType",
+    "ActionIdempotencyOperation",
+    "ActionStatus",
+    "ActionType",
     "Base",
     "Batch",
     "BatchItem",
@@ -29,4 +44,7 @@ __all__ = [
     "JsonScalar",
     "JsonValue",
     "OutcomeIdempotency",
+    "RetentionAction",
+    "RetentionActionEvent",
+    "RetentionActionIdempotency",
 ]

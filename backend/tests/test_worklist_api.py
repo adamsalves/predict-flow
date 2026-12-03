@@ -251,6 +251,35 @@ def test_worklist_capacity_wires_the_default_page(
         get_settings.cache_clear()
 
 
+def test_default_page_allows_capacity_above_max_page_size(
+    predict_client: TestClient,
+    seeder: PredictionSeeder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A capacity above ``MAX_PAGE_SIZE`` sizes the default page (the
+    operator's configured queue) while an explicit ``limit`` still obeys the
+    #40 bound — the asymmetric edge documented in the README."""
+    for index in range(2):
+        seeder.add(
+            customer_id_ext=f"cap-big-{seeder.marker}-{index}",
+            churn_probability=0.20,
+            monthly_charges=100.0,
+        )
+    monkeypatch.setenv("WORKLIST_CAPACITY", "150")
+    get_settings.cache_clear()
+    try:
+        body = _worklist(predict_client, model_version=seeder.marker).json()
+        assert body["limit"] == 150
+        assert len(body["items"]) == 2
+        out_of_bounds = _worklist(
+            predict_client, model_version=seeder.marker, limit=150
+        )
+        assert out_of_bounds.status_code == 422
+        assert out_of_bounds.json()["error"]["code"] == "validation_error"
+    finally:
+        get_settings.cache_clear()
+
+
 def test_out_of_bounds_params_fail_with_envelope(predict_client: TestClient) -> None:
     """Pagination bounds and the band domain are validated (D20/D21):
     ``limit=0``, ``limit=101``, a negative ``offset`` and an unknown band

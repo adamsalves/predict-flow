@@ -120,3 +120,5 @@ def test_openapi_documents_error_envelope(client: TestClient) -> None:
         assert _envelope_ref(response).endswith("/ErrorResponse")
     info = paths["/api/v1/model/info"]["get"]["responses"]
     assert _envelope_ref(info["503"]).endswith("/ErrorResponse")
+    worklist = paths["/api/v1/worklist"]["get"]["responses"]
+    assert _envelope_ref(worklist["503"]).endswith("/ErrorResponse")

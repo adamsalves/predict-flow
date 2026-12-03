@@ -213,7 +213,16 @@ def list_predictions(
     return Page(items=items, total=total, limit=params.limit, offset=params.offset)
 
 
-@router.get("/worklist", response_model=WorklistResponse)
+@router.get(
+    "/worklist",
+    response_model=WorklistResponse,
+    responses={
+        503: {
+            "model": ErrorResponse,
+            "description": "Model not loaded",
+        },
+    },
+)
 def get_worklist(
     request: Request,
     session: Annotated[Session, Depends(get_session)],

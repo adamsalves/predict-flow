@@ -101,7 +101,7 @@ Estabelecidas na issue #40 (ADR-0007/0012/0014), valem para todo endpoint de dom
 
 Inferência síncrona persistida, com auditoria mínima e retry seguro:
 
-- **Request estático** com as 19 features do contrato (tipos validados estritamente — string onde o contrato diz `int` é 422, não coerção silenciosa; ADR-0013) + `customer_id_ext` opcional — ausente marca sandbox anônima, que nunca entra na projeção vigente nem na worklist.
+- **Request estático** com as 19 features do contrato (tipos validados estritamente — string onde o contrato diz `int` é 422, não coerção silenciosa; ADR-0013) + `customer_id_ext` opcional — ausente marca sandbox anônima, que nunca entra na projeção vigente nem na worklist (`GET /api/v1/worklist`).
 - **`Idempotency-Key` obrigatório** (ADR-0014): mesma chave com payload equivalente → **200** com o resultado gravado, sem duplicar; mesma chave com payload diferente → **409**; nova predição intencional usa chave nova e preserva o histórico (append-only).
 - **Resposta 201** com probabilidade, `risk_level` provisório (threshold versionado do manifesto), explicação no DTO estável com método/unidade (ADR-0018), `model_version`, `score_at` e a limitação do target. Scores da demo são **históricos/simulados** — nunca "churn em N dias" (ADR-0009); `feature_as_of` permanece ausente de forma explícita.
 - **Janela de outcome simulada** (issue #10): toda predição `prospective` nasce com `outcome_window_start = score_at` e `outcome_window_end = score_at + OUTCOME_WINDOW_DAYS` (default 90, `gt=0`) — janela carimbada pelo servidor, nunca aceita do cliente; um `actual_churn=false` prospectivo só é gravado após a maturidade completa da janela (CHECK do banco, ADR-0005). Predições anteriores à #10 seguem sem janela, e nelas o negativo prospectivo é rejeitado permanentemente (append-only, ADR-0015).
@@ -145,7 +145,7 @@ curl -X PATCH http://127.0.0.1:8000/api/v1/predictions/<prediction_id>/outcome \
 
 ## Listagem: `GET /api/v1/predictions` (issue #10)
 
-Histórico paginado das predições, para worklist e conferência de outcomes:
+Histórico paginado das predições, para auditoria e conferência de outcomes; a fila de contato priorizada é a seção Worklist abaixo:
 
 - **Default server-side (ADR-0006)**: sem parâmetros, a listagem traz **somente** predições `prospective` com identidade — linhas de `demo_backfill`/`historical_test` e predições anônimas (sandbox, `customer_id` nulo) nunca aparecem por default, mesmo com filtros que casariam. Origens explícitas listam sob pedido: `?origin=historical_test` ou `?origin=demo_backfill`.
 - **Paginação estável (#40)**: `limit` (1–100, default 20) e `offset`; ordenação `score_at DESC` com tiebreak por `id` — páginas nunca repetem nem pulam linha sob empates. Fora da faixa → **422** no envelope comum.
@@ -155,6 +155,21 @@ Histórico paginado das predições, para worklist e conferência de outcomes:
 ```bash
 curl 'http://127.0.0.1:8000/api/v1/predictions?limit=20&offset=0'
 curl 'http://127.0.0.1:8000/api/v1/predictions?origin=historical_test'  # backfill, sob pedido explícito
+```
+
+## Worklist: `GET /api/v1/worklist` (issue #18)
+
+Fila de contato priorizada pela **cobrança mensal exposta** da predição vigente:
+
+- **Exposição = `churn_probability × monthly_charges`**, computada pelo PostgreSQL em float8 — exatamente a expressão que o índice `ix_churn_predictions_exposure` armazena e ordena (`DESC NULLS LAST` + tiebreak `id` asc): ordenação e valor exposto saem da mesma expressão SQL e não podem driftar. `monthly_charges` é a coluna gerada do **snapshot gravado na row** (a verdade do scoring, não o valor corrente de `customer_services`); predição cujo snapshot não tem a feature vai **por último** e expõe `null` nos dois campos.
+- **Default server-side (D21/ADR-0006)**: `origin=prospective` — filas de `demo_backfill`/`historical_test` só sob pedido explícito; somente linhas com identidade (sandbox anônima nunca entra, incondicionalmente) e somente a predição vigente (`is_current` não é parâmetro; predição supersedida some da fila e a nova re-ranqueia a vigência). Filtros opcionais: `risk_band` (`high|low`, contra a banda gravada na row — bandas finas são da #11) e `model_version`.
+- **Capacidade (D20)**: `WORKLIST_CAPACITY` (env, default 20, `ge=1`) define o tamanho da página default; `limit` explícito segue 1–100 (`MAX_PAGE_SIZE`) e vence a capacidade. Edge: capacidade > 100 via env vale para a página default. `limit=0`/`101`, `offset` negativo ou banda desconhecida → **422** no envelope comum. `total` conta a base elegível inteira; páginas não repetem nem pulam linha (#40).
+- **Limitação explícita espelhada do POST /predict (ADR-0009)**: a resposta traz `target_limitations` e `scope_note` do manifesto ativo — a exposição ordena uma **probabilidade de label histórico** contra uma cobrança gravada: é uma fila de contato priorizada, nunca previsão de churn em horizonte futuro e nunca leitura de valor recuperado de qualquer intervenção. Sem modelo carregado → **503** no envelope.
+- **Resposta**: `WorklistResponse` — `items` (`WorklistItem` = `PredictionSummary` + `monthly_charges` + `monthly_exposure`), `total`, `limit` (o limite efetivo) e `offset`.
+
+```bash
+curl 'http://127.0.0.1:8000/api/v1/worklist'
+curl 'http://127.0.0.1:8000/api/v1/worklist?risk_band=high&limit=50&offset=20'
 ```
 
 ## Backfill: `python -m app.cli.backfill` (issue #10)

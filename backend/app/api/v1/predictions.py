@@ -235,7 +235,8 @@ def get_worklist(
     configuration; an explicit ``limit`` obeys it (1–100). Target
     limitations and the scope note mirror POST /predict (ADR-0009): the
     exposure ranks a probability of a historical label against a recorded
-    bill — a contact queue, never a revenue statement.
+    bill — a contact priority, never a live churn forecast and never a
+    claim about money an intervention would recover.
     """
     loaded: LoadedModel | None = getattr(request.app.state, "loaded_model", None)
     if loaded is None:

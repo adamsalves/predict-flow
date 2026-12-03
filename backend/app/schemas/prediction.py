@@ -164,8 +164,8 @@ class WorklistResponse(BaseModel):  # type: ignore[explicit-any]  # see PredictR
 
     ``target_limitations`` and ``scope_note`` mirror the POST /predict
     sourcing (ADR-0009): the exposure ranks a probability of a historical
-    label against a recorded bill — it is never a live forecast and never
-    a saved or recoverable revenue figure.
+    label against a recorded bill — a contact priority, never a live
+    forecast and never a claim about recovered value.
     """
 
     items: list[WorklistItem]

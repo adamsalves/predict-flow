@@ -5,107 +5,17 @@ backfill and anonymous rows never leak into the default page), stable
 ordering under tied sort keys (#40), and filters that compose with the
 unconditional exclusions instead of bypassing them. Rows are seeded
 through the real services and removed after each test — the migrated
-database is session-scoped and shared by every API test.
+database is session-scoped and shared by every API test; the shared
+``seeder`` fixture lives in ``tests/conftest.py`` (issue #18).
 """
 
-import uuid
-from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import httpx
-import pytest
-import sqlalchemy as sa
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
 
-from app.models import ChurnPrediction, Customer, DataOrigin
-from app.services.customers import register_customer
-from app.services.predictions import record_outcome, record_prediction
-
-SCORE_BASE = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
-
-
-class _Seeder:
-    """Seed predictions through the real services, tracked for cleanup."""
-
-    def __init__(self, db_url: str) -> None:
-        self._db_url = db_url
-        self.marker = f"m-{uuid.uuid4().hex[:8]}"  # per-test universe key
-        self.predictions: list[uuid.UUID] = []
-        self._customers: list[uuid.UUID] = []
-
-    def add(
-        self,
-        *,
-        customer_id_ext: str | None,
-        origin: DataOrigin = DataOrigin.PROSPECTIVE,
-        score_at: datetime | None = None,
-        model_version: str | None = None,
-        actual_churn: bool | None = None,
-        activate: bool = True,
-    ) -> uuid.UUID:
-        engine = create_engine(self._db_url)
-        try:
-            with Session(engine) as session:
-                customer_id: uuid.UUID | None = None
-                if customer_id_ext is not None:
-                    customer = register_customer(session, customer_id_ext)
-                    customer_id = customer.id
-                    self._customers.append(customer.id)
-                prediction = record_prediction(
-                    session,
-                    customer_id=customer_id,
-                    batch_id=None,
-                    model_version=model_version or self.marker,
-                    churn_probability=0.8,
-                    decision_threshold=0.34,
-                    risk_band="high",
-                    factors={"method": "linear"},
-                    feature_snapshot={"tenure": 12},
-                    feature_schema_version="1",
-                    feature_schema_digest="a" * 64,
-                    factors_schema_digest="b" * 64,
-                    data_origin=origin,
-                    score_at=score_at or SCORE_BASE,
-                    activate=activate,
-                )
-                if actual_churn is not None:
-                    record_outcome(
-                        session,
-                        prediction.id,
-                        expected_version=0,
-                        actual_churn=actual_churn,
-                        origin=origin,
-                        recorded_by="seeder",
-                    )
-                self.predictions.append(prediction.id)
-                return prediction.id
-        finally:
-            engine.dispose()
-
-    def cleanup(self) -> None:
-        engine = create_engine(self._db_url)
-        try:
-            with Session(engine) as session:
-                session.execute(
-                    sa.delete(ChurnPrediction).where(
-                        ChurnPrediction.id.in_(self.predictions)
-                    )
-                )
-                session.execute(
-                    sa.delete(Customer).where(Customer.id.in_(self._customers))
-                )
-                session.commit()
-        finally:
-            engine.dispose()
-
-
-@pytest.fixture
-def seeder(migrated_db_url: str) -> Iterator[_Seeder]:
-    seeder = _Seeder(migrated_db_url)
-    yield seeder
-    seeder.cleanup()
+from app.models import DataOrigin
+from tests.conftest import SCORE_BASE, PredictionSeeder
 
 
 def _list(client: TestClient, **params: str | int | bool) -> httpx.Response:
@@ -118,7 +28,7 @@ def _page_ids(response: httpx.Response) -> list[str]:
 
 
 def test_default_page_is_prospective_and_identified_only(
-    predict_client: TestClient, seeder: _Seeder
+    predict_client: TestClient, seeder: PredictionSeeder
 ) -> None:
     """Default exclusion is server-side (plan criteria 4/9): within one
     marker universe holding every origin plus an anonymous row, a page
@@ -148,7 +58,7 @@ def test_default_page_is_prospective_and_identified_only(
 
 
 def test_default_page_scan_without_any_filter(
-    predict_client: TestClient, seeder: _Seeder
+    predict_client: TestClient, seeder: PredictionSeeder
 ) -> None:
     """The no-parameter page carries zero demo/backfill/anonymous rows even
     mixed with leftovers of the shared database (plan criterion 9)."""
@@ -165,7 +75,7 @@ def test_default_page_scan_without_any_filter(
 
 
 def test_explicit_origin_lists_requested_rows(
-    predict_client: TestClient, seeder: _Seeder
+    predict_client: TestClient, seeder: PredictionSeeder
 ) -> None:
     """Backfill rows are listable only by explicit request (D7): the
     default exclusion is a filter, never a wall."""
@@ -189,7 +99,7 @@ def test_explicit_origin_lists_requested_rows(
 
 
 def test_anonymous_row_is_never_listed_under_matching_filters(
-    predict_client: TestClient, seeder: _Seeder
+    predict_client: TestClient, seeder: PredictionSeeder
 ) -> None:
     """The identity filter is unconditional (plan criterion 6): even a
     filter set the anonymous row would satisfy cannot surface it."""
@@ -205,7 +115,7 @@ def test_anonymous_row_is_never_listed_under_matching_filters(
 
 
 def test_ordering_is_score_desc_stable_under_ties(
-    predict_client: TestClient, seeder: _Seeder
+    predict_client: TestClient, seeder: PredictionSeeder
 ) -> None:
     """Tied ``score_at`` values never repeat or skip rows across pages (#40):
     the ``id`` tie-break makes the sort total and pages deterministic."""
@@ -267,7 +177,7 @@ def test_page_bounds_and_unknown_origin_fail_with_envelope(
 
 
 def test_customer_filter_matches_trimmed_identity(
-    predict_client: TestClient, seeder: _Seeder
+    predict_client: TestClient, seeder: PredictionSeeder
 ) -> None:
     """Identity filter normalizes input like the recorded values (#7)."""
     ext = f"cust-{seeder.marker}"
@@ -282,7 +192,9 @@ def test_customer_filter_matches_trimmed_identity(
     assert unknown.json()["total"] == 0
 
 
-def test_model_version_filter(predict_client: TestClient, seeder: _Seeder) -> None:
+def test_model_version_filter(
+    predict_client: TestClient, seeder: PredictionSeeder
+) -> None:
     old = seeder.add(
         customer_id_ext=f"a-{seeder.marker}", model_version=f"{seeder.marker}-old"
     )
@@ -297,7 +209,7 @@ def test_model_version_filter(predict_client: TestClient, seeder: _Seeder) -> No
 
 
 def test_has_outcome_filter_separates_scored_from_unscored(
-    predict_client: TestClient, seeder: _Seeder
+    predict_client: TestClient, seeder: PredictionSeeder
 ) -> None:
     """No recorded outcome stays distinct from a recorded value (ADR-0005):
     ``actual_churn IS NULL`` covers both censored and still-observing rows —
@@ -313,7 +225,7 @@ def test_has_outcome_filter_separates_scored_from_unscored(
 
 
 def test_is_current_filter_follows_activation(
-    predict_client: TestClient, seeder: _Seeder
+    predict_client: TestClient, seeder: PredictionSeeder
 ) -> None:
     ext = f"cust-{seeder.marker}"
     first = seeder.add(customer_id_ext=ext, activate=True)

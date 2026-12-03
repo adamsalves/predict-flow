@@ -149,16 +149,16 @@ def upgrade() -> None:
             name="executed_at_only_when_done",
         ),
         # Suggestion provenance comes bundled with the decision: ``direct``
-        # never cites a suggestion, accepted/adjusted/rejected always cite
-        # one, and manual_review may or may not have received one but the
-        # pair travels together.
+        # never cites a suggestion, accepted/adjusted always cite one, and
+        # rejected/manual_review may cite one but the pair travels together
+        # (a reviewed case can be closed as rejected without provenance).
         sa.CheckConstraint(
             "(decision = 'direct' AND suggestion_source IS NULL"
             " AND suggested_action_type IS NULL)"
-            " OR (decision IN ('accepted', 'adjusted', 'rejected')"
+            " OR (decision IN ('accepted', 'adjusted')"
             " AND suggestion_source IS NOT NULL"
             " AND suggested_action_type IS NOT NULL)"
-            " OR (decision = 'manual_review'"
+            " OR (decision IN ('rejected', 'manual_review')"
             " AND (suggestion_source IS NULL) = (suggested_action_type IS NULL))",
             name="suggestion_decision_bundle",
         ),

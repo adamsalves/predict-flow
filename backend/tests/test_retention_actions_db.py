@@ -77,10 +77,7 @@ def test_retention_events_trigger_and_function_in_catalog(fresh_db_url: str) -> 
             functions = {
                 str(row[0])
                 for row in connection.execute(
-                    sa.text(
-                        "SELECT proname FROM pg_proc"
-                        " WHERE proname = ANY(:names)"
-                    ),
+                    sa.text("SELECT proname FROM pg_proc WHERE proname = ANY(:names)"),
                     {"names": [TRIGGER_FUNCTION, TRUNCATION_FUNCTION]},
                 )
             }
@@ -108,10 +105,7 @@ def test_retention_schema_downgrades_to_parent(fresh_db_url: str) -> None:
             leftovers = {
                 str(row[0])
                 for row in connection.execute(
-                    sa.text(
-                        "SELECT proname FROM pg_proc"
-                        " WHERE proname = ANY(:names)"
-                    ),
+                    sa.text("SELECT proname FROM pg_proc WHERE proname = ANY(:names)"),
                     {"names": [TRIGGER_FUNCTION, TRUNCATION_FUNCTION]},
                 )
             }
@@ -403,6 +397,72 @@ def test_rejected_with_reason_accepted(db_session: Session) -> None:
             suggested_action_type=ActionType.EMAIL,
         )
     )
+    db_session.flush()
+
+
+def test_rejected_without_provenance_accepted(db_session: Session) -> None:
+    """Provenance is optional for rejections: a case with no suggestion
+    behind it can still be closed as rejected — only accepted/adjusted
+    demand a cited suggestion (decision of 2026-12-03)."""
+    customer = _customer(db_session, "C-RN")
+    prediction = _prediction(db_session, customer.id)
+    db_session.add(
+        _action(
+            prediction.id,
+            customer.id,
+            decision=ActionDecision.REJECTED,
+            action_type=None,
+            status=None,
+            owner=None,
+            decision_reason="customer unreachable",
+        )
+    )
+    db_session.flush()
+
+
+def test_rejected_suggestion_pair_travels_together(db_session: Session) -> None:
+    """When a rejection cites a suggestion, the citation is complete:
+    half-provenance (source without type) is rejected by the bundle."""
+    customer = _customer(db_session, "C-RP")
+    prediction = _prediction(db_session, customer.id)
+    db_session.add(
+        _action(
+            prediction.id,
+            customer.id,
+            decision=ActionDecision.REJECTED,
+            action_type=None,
+            status=None,
+            owner=None,
+            decision_reason="not worth the call",
+            suggestion_source="challenger",
+            suggested_action_type=None,
+        )
+    )
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+
+
+def test_manual_review_without_suggestion_can_be_rejected(
+    db_session: Session,
+) -> None:
+    """The transition the previous bundle blocked: park a case for review
+    with no suggestion behind it, then close it as rejected in ONE
+    statement (transitions are single-UPDATE — contract for the service
+    of the follow-up PR)."""
+    customer = _customer(db_session, "C-MRR")
+    prediction = _prediction(db_session, customer.id)
+    action = _action(
+        prediction.id,
+        customer.id,
+        decision=ActionDecision.MANUAL_REVIEW,
+        action_type=None,
+        status=None,
+        owner=None,
+    )
+    db_session.add(action)
+    db_session.flush()
+    action.decision = ActionDecision.REJECTED
+    action.decision_reason = "no retention worth attempting"
     db_session.flush()
 
 

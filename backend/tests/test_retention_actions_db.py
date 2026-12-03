@@ -47,6 +47,7 @@ RETENTION_TABLES = {
     "retention_action_idempotency",
 }
 TRIGGER_FUNCTION = "prevent_retention_action_event_mutation"
+TRUNCATION_FUNCTION = "prevent_retention_action_event_truncation"
 RETENTION_FKS = {
     "fk_retention_actions_prediction_id_churn_predictions",
     "fk_retention_actions_customer_id_customers",
@@ -56,8 +57,9 @@ RETENTION_FKS = {
 
 
 def test_retention_events_trigger_and_function_in_catalog(fresh_db_url: str) -> None:
-    """Append-only enforcement is structural (ADR-0014 L19): the trigger
-    and its plpgsql function exist in the catalog, not only in intent."""
+    """Append-only enforcement is structural (ADR-0014 L19): the row-level
+    mutation trigger and the statement-level TRUNCATE guard — with their
+    plpgsql functions — exist in the catalog, not only in intent."""
     command.upgrade(_alembic_config(fresh_db_url), "head")
     engine = sa.create_engine(fresh_db_url)
     try:
@@ -75,20 +77,26 @@ def test_retention_events_trigger_and_function_in_catalog(fresh_db_url: str) -> 
             functions = {
                 str(row[0])
                 for row in connection.execute(
-                    sa.text("SELECT proname FROM pg_proc WHERE proname = :fn"),
-                    {"fn": TRIGGER_FUNCTION},
+                    sa.text(
+                        "SELECT proname FROM pg_proc"
+                        " WHERE proname = ANY(:names)"
+                    ),
+                    {"names": [TRIGGER_FUNCTION, TRUNCATION_FUNCTION]},
                 )
             }
     finally:
         engine.dispose()
-    assert triggers == {"retention_action_events_immutable"}
-    assert functions == {TRIGGER_FUNCTION}
+    assert triggers == {
+        "retention_action_events_immutable",
+        "retention_action_events_no_truncate",
+    }
+    assert functions == {TRIGGER_FUNCTION, TRUNCATION_FUNCTION}
 
 
 def test_retention_schema_downgrades_to_parent(fresh_db_url: str) -> None:
     """Reversal is exact: the parent revision leaves no retention object
-    behind — not the tables, not the trigger function (the trigger dies
-    with its table)."""
+    behind — not the tables, not the trigger functions (the triggers die
+    with their table)."""
     config = _alembic_config(fresh_db_url)
     command.upgrade(config, "head")
     assert RETENTION_TABLES <= _table_names(fresh_db_url)
@@ -97,13 +105,19 @@ def test_retention_schema_downgrades_to_parent(fresh_db_url: str) -> None:
     engine = sa.create_engine(fresh_db_url)
     try:
         with engine.connect() as connection:
-            leftovers = connection.execute(
-                sa.text("SELECT count(*) FROM pg_proc WHERE proname = :fn"),
-                {"fn": TRIGGER_FUNCTION},
-            ).scalar()
+            leftovers = {
+                str(row[0])
+                for row in connection.execute(
+                    sa.text(
+                        "SELECT proname FROM pg_proc"
+                        " WHERE proname = ANY(:names)"
+                    ),
+                    {"names": [TRIGGER_FUNCTION, TRUNCATION_FUNCTION]},
+                )
+            }
     finally:
         engine.dispose()
-    assert leftovers == 0
+    assert leftovers == set()
 
 
 def test_retention_foreign_keys_restrict_delete(fresh_db_url: str) -> None:
@@ -590,6 +604,20 @@ def test_events_reject_update_and_delete_but_accept_appends(
     _mutation_rejected(
         db_session, "DELETE FROM retention_action_events WHERE id = :id", second.id
     )
+
+
+def test_events_reject_truncate(db_session: Session) -> None:
+    """TRUNCATE never fires row-level triggers: the statement-level guard
+    is what keeps the append-only promise complete against the one silent
+    path a row trigger cannot see."""
+    nested = db_session.begin_nested()
+    try:
+        db_session.execute(sa.text("TRUNCATE retention_action_events"))
+    except ProgrammingError:
+        nested.rollback()
+    else:
+        nested.commit()
+        pytest.fail("TRUNCATE accepted on retention_action_events")
 
 
 def test_prediction_delete_restricted_by_retention_action(

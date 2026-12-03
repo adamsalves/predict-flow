@@ -263,9 +263,11 @@ def upgrade() -> None:
         ["action_id", "created_at"],
     )
     # Structural append-only enforcement lives only in the migration: the
-    # trigger raises on every UPDATE/DELETE of an event row, so history is
-    # immutable even to direct SQL (ADR-0014 L19). The ORM model does not
-    # declare it — schema built by this migration is the only path.
+    # row-level trigger raises on every UPDATE/DELETE of an event row, and
+    # the statement-level trigger blocks TRUNCATE (the only silent path a
+    # row trigger cannot see) — history is immutable even to direct SQL
+    # (ADR-0014 L19). The ORM model does not declare them: the schema
+    # built by this migration is the only path.
     op.execute(
         sa.text(
             "CREATE FUNCTION prevent_retention_action_event_mutation()"
@@ -284,6 +286,30 @@ def upgrade() -> None:
             " BEFORE UPDATE OR DELETE ON retention_action_events"
             " FOR EACH ROW EXECUTE FUNCTION"
             " prevent_retention_action_event_mutation()"
+        )
+    )
+    # TRUNCATE never fires row-level triggers: a dedicated statement-level
+    # guard closes that hole (a truncated history would silently rewrite
+    # the past). It also makes ``TRUNCATE retention_actions CASCADE`` fail
+    # as a whole, because the cascade reaches this table first.
+    op.execute(
+        sa.text(
+            "CREATE FUNCTION prevent_retention_action_event_truncation()"
+            " RETURNS trigger LANGUAGE plpgsql AS $$"
+            " BEGIN"
+            "  RAISE EXCEPTION"
+            "   'retention_action_events is append-only: % is not allowed',"
+            "   TG_OP;"
+            " END;"
+            " $$;"
+        )
+    )
+    op.execute(
+        sa.text(
+            "CREATE TRIGGER retention_action_events_no_truncate"
+            " BEFORE TRUNCATE ON retention_action_events"
+            " FOR EACH STATEMENT EXECUTE FUNCTION"
+            " prevent_retention_action_event_truncation()"
         )
     )
     # Idempotency registry of retention operations (issue #19, ADR-0014),
@@ -347,6 +373,15 @@ def downgrade() -> None:
     )
     op.execute(
         sa.text("DROP FUNCTION IF EXISTS prevent_retention_action_event_mutation()")
+    )
+    op.execute(
+        sa.text(
+            "DROP TRIGGER IF EXISTS retention_action_events_no_truncate"
+            " ON retention_action_events"
+        )
+    )
+    op.execute(
+        sa.text("DROP FUNCTION IF EXISTS prevent_retention_action_event_truncation()")
     )
     op.drop_table("retention_action_idempotency")
     op.drop_table("retention_action_events")

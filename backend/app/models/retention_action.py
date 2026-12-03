@@ -9,11 +9,12 @@ database. Execution is optional and recorded by ``executed_at`` only
 when the action reaches ``done``.
 
 ``retention_action_events`` is the append-only history of an action
-(ADR-0014 L19): every INSERT is accepted, and a migration-only trigger
-raises on any UPDATE or DELETE — structural immutability, stronger than
-the client-side conventions the other tables rely on. The trigger lives
-only in the migration: the schema built there is the single path to
-these tables (``create_all`` is never used, tests included).
+(ADR-0014 L19): every INSERT is accepted, and migration-only triggers
+raise on any UPDATE, DELETE or TRUNCATE — structural immutability,
+stronger than the client-side conventions the other tables rely on.
+The triggers live only in the migration: the schema built there is the
+single path to these tables (``create_all`` is never used, tests
+included).
 
 ``retention_action_idempotency`` registers one row per client-supplied
 idempotency key (ADR-0014, same pattern as ``outcome_idempotency`` of
@@ -210,8 +211,10 @@ class RetentionActionEvent(Base):
     """Append-only event of an action's history (issue #19, ADR-0014 L19).
 
     Immutability is enforced by the ``retention_action_events_immutable``
-    trigger created only in the migration — the ORM intentionally does not
-    declare it, because no test path builds this schema without Alembic.
+    (row-level UPDATE/DELETE) and ``retention_action_events_no_truncate``
+    (statement-level TRUNCATE) triggers created only in the migration —
+    the ORM intentionally does not declare them, because no test path
+    builds this schema without Alembic.
     """
 
     __tablename__ = "retention_action_events"

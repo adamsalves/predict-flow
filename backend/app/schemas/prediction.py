@@ -142,3 +142,35 @@ class PredictionSummary(BaseModel):  # type: ignore[explicit-any]  # see Predict
     risk_band: str | None
     is_current: bool
     outcome: OutcomeState
+
+
+class WorklistItem(PredictionSummary):  # type: ignore[explicit-any]  # see PredictRequest
+    """One worklist row: the shared prediction summary plus the exposure
+    columns (issue #18, D22).
+
+    ``monthly_charges`` is the recorded snapshot feature (generated
+    column — the bill at scoring time, never a later service edit) and
+    ``monthly_exposure`` is the probability times that bill, computed by
+    the same SQL expression the ranking uses. Both are None together when
+    the snapshot lacks the feature.
+    """
+
+    monthly_charges: float | None
+    monthly_exposure: float | None
+
+
+class WorklistResponse(BaseModel):  # type: ignore[explicit-any]  # see PredictRequest
+    """One exposure-ranked worklist page (issue #18, D22).
+
+    ``target_limitations`` and ``scope_note`` mirror the POST /predict
+    sourcing (ADR-0009): the exposure ranks a probability of a historical
+    label against a recorded bill — a contact priority, never a live
+    forecast and never a claim about recovered value.
+    """
+
+    items: list[WorklistItem]
+    total: int
+    limit: int
+    offset: int
+    target_limitations: str
+    scope_note: str = DEMO_SCOPE_NOTE

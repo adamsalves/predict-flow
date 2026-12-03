@@ -7,13 +7,19 @@ reporting guarantees of ADR-0006: the caller states which origin to list
 and the anonymous sandbox predictions (``customer_id NULL``, issue #9)
 are never listed at all — the implicit identity filter stays active even
 under explicit filters that would otherwise match.
+
+Issue #18 adds the worklist read: the current customer-bound predictions
+of one origin ranked by monthly exposure — the probability times the
+recorded monthly bill — with the same guarantees (one origin per call,
+anonymous rows excluded unconditionally).
 """
 
 from __future__ import annotations
 
 import uuid
+from typing import Literal, NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
@@ -25,6 +31,25 @@ from app.schemas.pagination import PageParams
 # the identity map below replaces one lookup per row (the N+1 the list
 # endpoint would inherit from the single-row projection).
 IdentityMap = dict[uuid.UUID, str]
+
+# The exposure expression (issue #18, D19): churn probability times the
+# recorded monthly charge, evaluated by PostgreSQL in float8 — exactly the
+# expression the ``ix_churn_predictions_exposure`` index stores. One Python
+# object defines both the ranking and the projected value, so ordering and
+# served exposure cannot drift apart. (SQLAlchemy's static type is float;
+# the SQL result is NULL when the snapshot lacks the charge, which
+# WorklistEntry models as ``float | None`` at the service boundary.)
+_exposure: ColumnElement[float] = (
+    ChurnPrediction.churn_probability * ChurnPrediction.monthly_charges
+)
+
+
+class WorklistEntry(NamedTuple):
+    """One ranked prediction plus the exposure computed by the same SQL
+    expression the ordering uses (issue #18, D19)."""
+
+    prediction: ChurnPrediction
+    monthly_exposure: float | None
 
 
 def list_predictions(
@@ -89,3 +114,62 @@ def resolve_identities(
         )
     ).all()
     return {customer_id: ext for customer_id, ext in found}
+
+
+def list_worklist(
+    session: Session,
+    *,
+    origin: DataOrigin,
+    risk_band: Literal["high", "low"] | None = None,
+    model_version: str | None = None,
+    limit: int,
+    offset: int,
+) -> tuple[list[WorklistEntry], int, IdentityMap]:
+    """Return one exposure-ranked page of the current customer worklist.
+
+    The fixed filters are exactly the exposure index's enabling conditions
+    (issue #18, D19): current predictions only, identified customers only,
+    one origin — the caller states which origin to rank (ADR-0006).
+    ``risk_band`` and ``model_version`` are optional refinements against
+    the values stored on the row. Ordering is the indexed expression DESC
+    NULLS LAST — a prediction whose snapshot lacks ``MonthlyCharges``
+    never jumps to the top — with the ``id`` tie-break, so the sort is
+    total and pages never repeat or skip rows.
+
+    ``limit``/``offset`` are caller-validated plain ints on purpose: the
+    worklist default comes from ``WORKLIST_CAPACITY`` and may exceed the
+    #40 page bound by configuration, which ``PageParams`` would reject.
+
+    Pagination replicates ``app.db.pagination.paginate`` (total counted
+    over the unpaginated statement, unique tie-break appended last)
+    instead of calling it: the page statement must project the exposure
+    expression beside the entity — the single source both the ranking and
+    the served value read — and ``paginate`` returns scalar entities only.
+    """
+    stmt: Select[ChurnPrediction, float] = select(ChurnPrediction, _exposure).where(
+        # The bare boolean column, not ``is_(True)``: PostgreSQL proves the
+        # partial index predicate from ``is_current`` (or ``= true``) but
+        # not from the ``IS true`` the ORM renders for ``.is_(True)`` —
+        # with it the planner degrades to a Seq Scan plus Sort (measured
+        # against the live exposure index). Filtering semantics are
+        # identical for every value, NULL included.
+        ChurnPrediction.is_current,
+        ChurnPrediction.customer_id.is_not(None),  # anonymous rows: never ranked
+        ChurnPrediction.data_origin == origin,
+    )
+    if risk_band is not None:
+        stmt = stmt.where(ChurnPrediction.risk_band == risk_band)
+    if model_version is not None:
+        stmt = stmt.where(ChurnPrediction.model_version == model_version.strip())
+    total = session.scalar(select(func.count()).select_from(stmt.subquery()))
+    page_stmt = (
+        stmt.order_by(_exposure.desc().nulls_last(), ChurnPrediction.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    entries = [WorklistEntry(row[0], row[1]) for row in session.execute(page_stmt)]
+    return (
+        entries,
+        int(total or 0),
+        resolve_identities(session, [entry.prediction for entry in entries]),
+    )

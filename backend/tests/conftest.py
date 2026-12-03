@@ -16,10 +16,13 @@ publishes, serving verifies.
 import shutil
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 import psycopg
 import pytest
+import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config as AlembicConfig
 from fastapi import FastAPI
@@ -33,12 +36,20 @@ from app.api.middleware import RequestContextMiddleware
 from app.core.config import get_settings
 from app.db.session import database_available, to_psycopg_dsn
 from app.main import app
+from app.models import ChurnPrediction, Customer, DataOrigin, JsonValue
+from app.services.customers import register_customer
 from app.services.model_loader import REGISTRY_FILENAME
+from app.services.predictions import record_outcome, record_prediction
 from training.dataset import DatasetProvenance
 from training.tests.conftest import synthetic_frame
 from training.train import train
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+# Shared scoring stamp for seeded predictions: every row lands on the same
+# instant unless a test overrides ``score_at``, so ordering tests exercise
+# only the keys they care about.
+SCORE_BASE = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 
 SAMPLE_INPUT: dict[str, object] = {
     "gender": "Female",
@@ -248,3 +259,101 @@ def db_session(migrated_db_url: str) -> Iterator[Session]:
             transaction.rollback()
         connection.close()
         engine.dispose()
+
+
+class PredictionSeeder:
+    """Seed predictions through the real services, tracked for cleanup.
+
+    Shared by every API test that lists predictions (issue #10 listing and
+    the issue #18 worklist): each instance carries its own marker so tests
+    address a private universe inside the session-scoped database.
+
+    Defaults reproduce the historical seed shape; the optional knobs let a
+    test vary exactly one trait (probability, band or the snapshot's
+    ``MonthlyCharges`` — absent by default, which keeps the generated
+    exposure column NULL).
+    """
+
+    def __init__(self, db_url: str) -> None:
+        self._db_url = db_url
+        self.marker = f"m-{uuid.uuid4().hex[:8]}"  # per-test universe key
+        self.predictions: list[uuid.UUID] = []
+        self._customers: list[uuid.UUID] = []
+
+    def add(
+        self,
+        *,
+        customer_id_ext: str | None,
+        origin: DataOrigin = DataOrigin.PROSPECTIVE,
+        score_at: datetime | None = None,
+        model_version: str | None = None,
+        actual_churn: bool | None = None,
+        activate: bool = True,
+        churn_probability: float = 0.8,
+        risk_band: Literal["high", "low"] = "high",
+        monthly_charges: float | None = None,
+    ) -> uuid.UUID:
+        engine = create_engine(self._db_url)
+        try:
+            with Session(engine) as session:
+                customer_id: uuid.UUID | None = None
+                if customer_id_ext is not None:
+                    customer = register_customer(session, customer_id_ext)
+                    customer_id = customer.id
+                    self._customers.append(customer.id)
+                snapshot: dict[str, JsonValue] = {"tenure": 12}
+                if monthly_charges is not None:
+                    snapshot["MonthlyCharges"] = monthly_charges
+                prediction = record_prediction(
+                    session,
+                    customer_id=customer_id,
+                    batch_id=None,
+                    model_version=model_version or self.marker,
+                    churn_probability=churn_probability,
+                    decision_threshold=0.34,
+                    risk_band=risk_band,
+                    factors={"method": "linear"},
+                    feature_snapshot=snapshot,
+                    feature_schema_version="1",
+                    feature_schema_digest="a" * 64,
+                    factors_schema_digest="b" * 64,
+                    data_origin=origin,
+                    score_at=score_at or SCORE_BASE,
+                    activate=activate,
+                )
+                if actual_churn is not None:
+                    record_outcome(
+                        session,
+                        prediction.id,
+                        expected_version=0,
+                        actual_churn=actual_churn,
+                        origin=origin,
+                        recorded_by="seeder",
+                    )
+                self.predictions.append(prediction.id)
+                return prediction.id
+        finally:
+            engine.dispose()
+
+    def cleanup(self) -> None:
+        engine = create_engine(self._db_url)
+        try:
+            with Session(engine) as session:
+                session.execute(
+                    sa.delete(ChurnPrediction).where(
+                        ChurnPrediction.id.in_(self.predictions)
+                    )
+                )
+                session.execute(
+                    sa.delete(Customer).where(Customer.id.in_(self._customers))
+                )
+                session.commit()
+        finally:
+            engine.dispose()
+
+
+@pytest.fixture
+def seeder(migrated_db_url: str) -> Iterator[PredictionSeeder]:
+    seeder = PredictionSeeder(migrated_db_url)
+    yield seeder
+    seeder.cleanup()

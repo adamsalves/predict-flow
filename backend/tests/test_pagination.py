@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import Depends
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.pagination import page_params
@@ -113,3 +113,47 @@ def test_paginate_beyond_last_page(db_session: Session) -> None:
     )
     assert page == []
     assert total == 7
+
+
+def test_paginate_orders_by_derived_expression_with_tiebreak(
+    db_session: Session,
+) -> None:
+    """A derived (non-column) order key ranks the rows with the tie-break
+    still guaranteeing a total order — the guarantee the exposure worklist
+    rides on (issue #18: no test ordered by a computed expression)."""
+    base = datetime(2026, 2, 1, tzinfo=UTC)
+    # Three length groups, ties inside each one, for the derived length key.
+    lengths = [3, 8, 5, 8, 3, 5, 5]
+    customers = [
+        Customer(
+            customer_id_ext=f"u{index}-" + "y" * (length - len(f"u{index}-")),
+            created_at=base,
+        )
+        for index, length in enumerate(lengths)
+    ]
+    db_session.add_all(customers)
+    db_session.flush()
+    expected_ids = {customer.id for customer in customers}
+
+    def collect() -> list[Customer]:
+        seen: list[Customer] = []
+        for offset in (0, 3, 6):
+            page, total = paginate(
+                db_session,
+                select(Customer),
+                order_by=(func.length(Customer.customer_id_ext).desc(),),
+                tiebreak=Customer.id,
+                params=PageParams(limit=3, offset=offset),
+            )
+            assert total == 7
+            seen.extend(page)
+        return seen
+
+    first, second = collect(), collect()
+    assert len(first) == 7
+    assert {customer.id for customer in first} == expected_ids
+    assert first == second  # deterministic across repeated scans
+    lengths_seen = [len(customer.customer_id_ext) for customer in first]
+    assert lengths_seen == sorted(lengths_seen, reverse=True)
+    tied = [c.id for c in first if len(c.customer_id_ext) == lengths_seen[0]]
+    assert tied == sorted(tied)  # ascending id tie-break inside the tie

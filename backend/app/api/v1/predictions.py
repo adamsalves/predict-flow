@@ -8,24 +8,27 @@ touches the event loop; the listing is read-only.
 """
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import AfterValidator
 from sqlalchemy.orm import Session
 
 from app.api.errors import COMMON_ERROR_RESPONSES
 from app.api.pagination import page_params
+from app.core.config import get_settings
 from app.db.session import get_session
 from app.models import ChurnPrediction, Customer, DataOrigin
 from app.schemas.errors import ErrorResponse
 from app.schemas.outcome import OutcomePatchRequest
-from app.schemas.pagination import Page, PageParams
+from app.schemas.pagination import MAX_PAGE_SIZE, Page, PageParams
 from app.schemas.prediction import (
     OutcomeState,
     PredictionSummary,
     PredictRequest,
     PredictResponse,
+    WorklistItem,
+    WorklistResponse,
 )
 from app.services import prediction_queries
 from app.services.model_loader import LoadedModel
@@ -208,3 +211,79 @@ def list_predictions(
         for row in rows
     ]
     return Page(items=items, total=total, limit=params.limit, offset=params.offset)
+
+
+@router.get(
+    "/worklist",
+    response_model=WorklistResponse,
+    responses={
+        503: {
+            "model": ErrorResponse,
+            "description": "Model not loaded",
+        },
+    },
+)
+def get_worklist(
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+    origin: DataOrigin = DataOrigin.PROSPECTIVE,
+    risk_band: Literal["high", "low"] | None = None,
+    model_version: str | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=MAX_PAGE_SIZE)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> WorklistResponse:
+    """Rank the current customer worklist by monthly exposure (issue #18).
+
+    Exposure is ``churn_probability × monthly_charges`` — the monthly bill
+    the current prediction puts at stake — ordered DESC NULLS LAST with
+    the ``id`` tie-break: the exact expression the exposure index stores,
+    so ranking and served value cannot drift. The queue is one origin
+    (default ``prospective``), identified and current only: anonymous
+    sandbox rows and superseded predictions never appear. The page size
+    defaults to ``WORKLIST_CAPACITY`` and may exceed the #40 page bound by
+    configuration; an explicit ``limit`` obeys it (1–100). Target
+    limitations and the scope note mirror POST /predict (ADR-0009): the
+    exposure ranks a probability of a historical label against a recorded
+    bill — a contact priority, never a live churn forecast and never a
+    claim about money an intervention would recover.
+    """
+    loaded: LoadedModel | None = getattr(request.app.state, "loaded_model", None)
+    if loaded is None:
+        raise HTTPException(status_code=503, detail="model not loaded")
+    effective_limit = limit if limit is not None else get_settings().WORKLIST_CAPACITY
+    entries, total, identities = prediction_queries.list_worklist(
+        session,
+        origin=origin,
+        risk_band=risk_band,
+        model_version=model_version,
+        limit=effective_limit,
+        offset=offset,
+    )
+    items: list[WorklistItem] = []
+    for entry in entries:
+        row = entry.prediction
+        summary = _summary_from_row(
+            row,
+            identities.get(row.customer_id) if row.customer_id is not None else None,
+        )
+        items.append(
+            WorklistItem(
+                **summary.model_dump(),
+                # The numeric column arrives as Decimal; the contract is the
+                # honest float of the recorded two-decimal bill. Exposure
+                # comes from the float8 SQL result, already a float.
+                monthly_charges=(
+                    float(row.monthly_charges)
+                    if row.monthly_charges is not None
+                    else None
+                ),
+                monthly_exposure=entry.monthly_exposure,
+            )
+        )
+    return WorklistResponse(
+        items=items,
+        total=total,
+        limit=effective_limit,
+        offset=offset,
+        target_limitations=loaded.manifest.target.limitations,
+    )

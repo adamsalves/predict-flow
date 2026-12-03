@@ -12,6 +12,9 @@ DOMAIN_TABLES = {
     "customer_services",
     "churn_predictions",
     "outcome_idempotency",
+    "retention_actions",
+    "retention_action_events",
+    "retention_action_idempotency",
 }
 
 EXPECTED_INDEXES = {
@@ -26,6 +29,15 @@ EXPECTED_INDEXES = {
     "customer_services": {
         "uq_customer_services_current",
         "ix_customer_services_customer_history",
+    },
+    "retention_actions": {
+        "uq_retention_actions_open",
+        "ix_retention_actions_prediction_id",
+        "ix_retention_actions_customer_id",
+        "ix_retention_actions_created_at",
+    },
+    "retention_action_events": {
+        "ix_retention_action_events_action_id",
     },
 }
 

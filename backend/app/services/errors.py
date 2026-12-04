@@ -70,3 +70,39 @@ class InferenceBusyError(DomainError):
 
     status_code = 429
     code = "too_many_requests"
+
+
+class ActionNotFoundError(DomainError):
+    """No retention action exists for the requested identifier (issue #19)."""
+
+    status_code = 404
+    code = "action_not_found"
+
+
+class PredictionNotActionableError(DomainError):
+    """An anonymous sandbox prediction cannot receive retention actions
+    (issue #19): a decision answers an identified customer's churn risk,
+    and a sandbox call has no customer to retain."""
+
+    status_code = 400
+    code = "prediction_not_actionable"
+
+
+class ActionNotEditableError(DomainError):
+    """The action cannot be edited as requested (issue #19): terminal
+    statuses and a rejected decision freeze the execution fields,
+    decisions are immutable except from manual_review, and the resulting
+    state must keep the database bundle CHECKs satisfied."""
+
+    status_code = 409
+    code = "action_not_editable"
+
+
+class ActionPayloadTooLargeError(DomainError):
+    """The audit snapshot this change would produce exceeds the event
+    payload limit (issue #19): the history is append-only, so an
+    oversized snapshot is refused deterministically instead of surfacing
+    as an integrity failure at the bank."""
+
+    status_code = 400
+    code = "action_payload_too_large"

@@ -200,8 +200,10 @@ class RetentionAction(Base):
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now()
     )
-    # onupdate is client-side: direct SQL UPDATEs bypass it. Acceptable for
-    # the demo; audit-grade timestamps would need a trigger.
+    # onupdate is client-side and applies to bulk UPDATEs executed through
+    # the session (the ORM evaluates it), but not to raw Core updates on a
+    # bare connection. The action service sets updated_at explicitly
+    # anyway, to pin the same deterministic clock as executed_at.
     updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), onupdate=sa.func.now()
     )

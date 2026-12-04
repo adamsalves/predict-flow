@@ -10,11 +10,11 @@ touches the event loop; the listing is read-only.
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from pydantic import AfterValidator
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.errors import COMMON_ERROR_RESPONSES
+from app.api.idempotency import IdempotencyKey
 from app.api.pagination import page_params
 from app.core.config import get_settings
 from app.db.session import get_session
@@ -36,20 +36,6 @@ from app.services.outcomes import apply_outcome
 from app.services.predict import predict
 
 router = APIRouter(tags=["predict"], responses=COMMON_ERROR_RESPONSES)
-
-
-def _normalized_key(value: str) -> str:
-    normalized = value.strip()
-    if not normalized:
-        raise ValueError("idempotency key must not be blank")
-    return normalized
-
-
-IdempotencyKey = Annotated[
-    str,
-    Header(min_length=1, description="Client-generated key for safe retries"),
-    AfterValidator(_normalized_key),
-]
 
 
 @router.post(

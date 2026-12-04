@@ -161,9 +161,7 @@ class RetentionActionCreateRequest(BaseModel):  # type: ignore[explicit-any]  # 
             if self.owner is None:
                 raise ValueError("an executable decision requires an owner")
             if decision is not ActionDecision.DIRECT and self.suggestion is None:
-                raise ValueError(
-                    "accepted/adjusted decisions must cite the suggestion"
-                )
+                raise ValueError("accepted/adjusted decisions must cite the suggestion")
         else:
             if self.action_type is not None:
                 raise ValueError(f"a {decision.value} decision carries no action_type")

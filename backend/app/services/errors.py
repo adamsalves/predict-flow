@@ -90,9 +90,19 @@ class PredictionNotActionableError(DomainError):
 
 class ActionNotEditableError(DomainError):
     """The action cannot be edited as requested (issue #19): terminal
-    statuses freeze the execution fields, decisions are immutable except
-    from manual_review, and the resulting state must keep the database
-    bundle CHECKs satisfied."""
+    statuses and a rejected decision freeze the execution fields,
+    decisions are immutable except from manual_review, and the resulting
+    state must keep the database bundle CHECKs satisfied."""
 
     status_code = 409
     code = "action_not_editable"
+
+
+class ActionPayloadTooLargeError(DomainError):
+    """The audit snapshot this change would produce exceeds the event
+    payload limit (issue #19): the history is append-only, so an
+    oversized snapshot is refused deterministically instead of surfacing
+    as an integrity failure at the bank."""
+
+    status_code = 400
+    code = "action_payload_too_large"

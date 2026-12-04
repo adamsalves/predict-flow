@@ -10,6 +10,7 @@ routes (PR 3).
 
 from __future__ import annotations
 
+import json
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -31,6 +32,7 @@ from app.models import (
     ActionType,
     ChurnPrediction,
     DataOrigin,
+    JsonValue,
     RetentionAction,
     RetentionActionIdempotency,
 )
@@ -41,6 +43,7 @@ from app.schemas.retention_action import (
     RetentionActionPatchRequest,
 )
 from app.services.actions import (
+    _estimate_payload_bytes,
     canonical_create_hash,
     canonical_update_hash,
     create_action,
@@ -52,6 +55,7 @@ from app.services.customers import register_customer
 from app.services.errors import (
     ActionNotEditableError,
     ActionNotFoundError,
+    ActionPayloadTooLargeError,
     ConcurrencyConflictError,
     IdempotencyConflictError,
     PredictionNotActionableError,
@@ -232,6 +236,62 @@ def test_create_manual_review_pairs_suggestion_without_action(
     assert detail.action_type is None
     assert detail.suggestion_source == "worklist"
     assert detail.suggested_action_type is ActionType.EMAIL
+
+
+def test_oversized_event_snapshot_is_refused_deterministically(
+    db_session: Session,
+) -> None:
+    """Four 1000-character fields of 4-byte characters plus the author
+    push the audit snapshot past the 16 KB payload limit: the guard
+    measures the bytes before any INSERT and answers the domain error,
+    never the CHECK's raw integrity failure (review finding I1)."""
+    prediction = _seed(db_session, "C-RA-PAYLOAD")
+    detail, _ = create_action(
+        db_session,
+        _create_request(
+            prediction.id,
+            decision=ActionDecision.ACCEPTED,
+            suggestion={
+                "source": "worklist",
+                "suggested_action_type": ActionType.EMAIL,
+            },
+        ),
+        idempotency_key="ret-payload",
+    )
+    wide = "😀" * 1000  # exactly four UTF-8 bytes per character
+    with pytest.raises(ActionPayloadTooLargeError) as excinfo:
+        update_action(
+            db_session,
+            detail.id,
+            _patch_request(
+                0,
+                notes=wide,
+                decision_reason=wide,
+                eligibility=wide,
+                owner="😀" * 128,
+                suggestion={"source": wide, "suggested_action_type": ActionType.EMAIL},
+            ),
+            idempotency_key="ret-payload-go",
+        )
+    assert excinfo.value.status_code == 400
+    # Nothing was written: the guard sits before the UPDATE and the event.
+    db_session.expire_all()
+    stored = db_session.scalar(
+        select(RetentionAction).where(RetentionAction.id == detail.id)
+    )
+    assert stored is not None
+    assert stored.version == 0
+    assert stored.notes is None
+
+
+def test_payload_estimate_counts_the_jsonb_jentries() -> None:
+    """The estimate is conservative where a bare dump length is not: a
+    payload of many small pairs fits the text budget while its jsonb form
+    would overflow it — the 8-bytes-per-node term is what trips the guard
+    (the CHECK's metric is ``pg_column_size``, not the text length)."""
+    pairs: dict[str, JsonValue] = {f"k{index}": "v" for index in range(1000)}
+    assert len(json.dumps(pairs, ensure_ascii=False).encode("utf-8")) < 16384
+    assert _estimate_payload_bytes(pairs) > 16384
 
 
 def test_create_unknown_or_anonymous_prediction_is_rejected(

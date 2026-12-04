@@ -55,6 +55,7 @@ from app.models import (
     RetentionActionEvent,
     RetentionActionIdempotency,
 )
+from app.models.retention_action import _MAX_PAYLOAD_BYTES
 from app.schemas.pagination import PageParams
 from app.schemas.retention_action import (
     EXECUTABLE_DECISIONS,
@@ -68,6 +69,7 @@ from app.schemas.retention_action import (
 from app.services.errors import (
     ActionNotEditableError,
     ActionNotFoundError,
+    ActionPayloadTooLargeError,
     ConcurrencyConflictError,
     DomainError,
     IdempotencyConflictError,
@@ -177,6 +179,48 @@ def _datetime_material(value: datetime | None) -> JsonValue:
 
 def _decimal_material(value: Decimal | None) -> JsonValue:
     return None if value is None else str(value.quantize(Decimal("0.01")))
+
+
+def _payload_nodes(payload: JsonValue) -> int:
+    """Every node the jsonb layout charges a JEntry for (keys included)."""
+    if isinstance(payload, dict):
+        return len(payload) + sum(_payload_nodes(value) for value in payload.values())
+    if isinstance(payload, list):
+        return len(payload) + sum(_payload_nodes(item) for item in payload)
+    return 1
+
+
+def _estimate_payload_bytes(payload: dict[str, JsonValue]) -> int:
+    """A conservative estimate of the payload's stored jsonb size, in bytes.
+
+    ``pg_column_size`` (the metric the 16 KB ``payload_object_limit`` CHECK
+    measures) charges every node — key, scalar or container — a JEntry of
+    up to 8 bytes (a 4-byte header carrying offset and length, plus up to
+    4 bytes of alignment) on top of the encoded data, plus the object
+    header and its own alignment. The UTF-8 length of the canonical dump
+    covers the data: with ``ensure_ascii=False`` a non-ASCII character
+    costs the same UTF-8 bytes in both forms, and escapes only inflate
+    the text, never the jsonb — so ``len(dump) + 8 * nodes + 16`` upper-
+    bounds the stored size. A bare dump length is NOT conservative (a
+    payload of many small pairs costs jsonb more than its text), which is
+    exactly the term this estimate adds.
+    """
+    dump = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return len(dump) + 8 * _payload_nodes(payload) + 16
+
+
+def _require_event_payload_fits(payload: dict[str, JsonValue]) -> None:
+    """Refuse an oversized audit snapshot deterministically (issue #19).
+
+    The history is append-only, so the 16 KB ``payload_object_limit``
+    CHECK can never be corrected after the fact: an estimate at or over
+    the CHECK's bound raises the domain error before any INSERT, and a
+    CHECK violation that still reaches the bank stays a bug (raw 500).
+    """
+    if _estimate_payload_bytes(payload) > _MAX_PAYLOAD_BYTES:
+        raise ActionPayloadTooLargeError(
+            "this change would write an audit snapshot over the payload limit"
+        )
 
 
 def canonical_create_hash(request: RetentionActionCreateRequest) -> str:
@@ -381,10 +425,12 @@ def create_action(
             raise
         raise conflict from exc
 
+    initial = _initial_payload(request, executable)
+    _require_event_payload_fits(initial)
     event = RetentionActionEvent(
         action_id=action.id,
         event_type=ActionEventType.CREATED,
-        payload=_initial_payload(request, executable),
+        payload=initial,
         actor=request.created_by,
     )
     record = RetentionActionIdempotency(
@@ -642,6 +688,7 @@ def _plan_update(
         event_payload = {"changes": changes}
     if reason is not None:
         event_payload["reason"] = reason
+    _require_event_payload_fits(event_payload)
     return _UpdatePlan(
         values=values,
         event_type=event_type,

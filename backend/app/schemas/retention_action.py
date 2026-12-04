@@ -17,10 +17,16 @@ an explicit ``null`` on them is inert, never a transition.
 and audit context and never count as changes by themselves: a patch
 without any mutable field is rejected.
 
-Free text is bounded at 1000 characters so the worst-case audit snapshot
-an update can produce (from/to pairs inside one event payload) stays
-under the 16 KB ``payload_object_limit`` of the history table; authors
-are trimmed, non-empty and capped at 128 (issue #17 convention).
+Free text is bounded at 1000 characters, which only mitigates multi-byte
+inflation — the caps alone do NOT bound the audit snapshot: four 1000
+character fields of 4-byte characters plus the author already push the
+``created`` event past the 16 KB ``payload_object_limit`` of the history
+table. The service therefore measures the event payload in bytes before
+any INSERT (a conservative jsonb estimate: dump bytes plus a JEntry per
+node) and refuses an oversized snapshot with a deterministic domain
+error; the CHECK stays as the final defense there (a violation that
+reaches the bank is a bug). Authors are trimmed, non-empty and capped at
+128 (issue #17 convention).
 """
 
 from __future__ import annotations
@@ -52,9 +58,11 @@ from app.models.retention_action import (
 # the idempotency hash binds (same convention as the outcome contract).
 _AUTHOR_MAX_LENGTH = 128
 
-# Free text is bounded so the worst-case event snapshot an update can
-# produce (from/to pairs of the bounded fields inside one audit payload)
-# stays under the 16 KB payload_object_limit CHECK of the history table.
+# Free text is bounded at 1000 characters: the caps mitigate multi-byte
+# inflation per field but do NOT bound the audit snapshot by themselves
+# (four 4-byte 1000-character fields already exceed the 16 KB limit) —
+# the service measures the whole event payload in bytes before the
+# INSERT, and the payload_object_limit CHECK stays the final defense.
 _FREE_TEXT_MAX_LENGTH = 1000
 
 

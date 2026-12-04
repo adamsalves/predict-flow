@@ -16,12 +16,14 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from alembic import command
 from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import (
@@ -44,6 +46,7 @@ from app.schemas.retention_action import (
 )
 from app.services.actions import (
     _estimate_payload_bytes,
+    _translate_integrity,
     canonical_create_hash,
     canonical_update_hash,
     create_action,
@@ -282,6 +285,43 @@ def test_oversized_event_snapshot_is_refused_deterministically(
     assert stored is not None
     assert stored.version == 0
     assert stored.notes is None
+
+
+class _DiagOrigin(Exception):
+    """A psycopg-shaped origin carrying only the diagnostic the helper reads."""
+
+    def __init__(self, constraint_name: str | None) -> None:
+        super().__init__("stub origin")
+        self.diag = SimpleNamespace(constraint_name=constraint_name)
+
+
+def test_translate_integrity_maps_only_the_two_uniques() -> None:
+    """Constraint translation is a closed list: the two arbitrating
+    uniques become domain conflicts, while a CHECK violation and a
+    missing diagnostic stay untranslated — a raw IntegrityError there is
+    a bug, never a client answer (review finding S-c)."""
+
+    def integrity_with(constraint: str | None) -> IntegrityError:
+        return IntegrityError(
+            "INSERT INTO retention_actions ...", {}, _DiagOrigin(constraint)
+        )
+
+    open_conflict = _translate_integrity(
+        integrity_with("uq_retention_actions_open"), "k"
+    )
+    assert isinstance(open_conflict, ConcurrencyConflictError)
+    key_conflict = _translate_integrity(
+        integrity_with("uq_retention_action_idempotency_key"), "k"
+    )
+    assert isinstance(key_conflict, IdempotencyConflictError)
+    # A CHECK that reaches the bank is a bug: nothing to translate.
+    assert (
+        _translate_integrity(
+            integrity_with("ck_retention_actions_decision_action_bundle"), "k"
+        )
+        is None
+    )
+    assert _translate_integrity(integrity_with(None), "k") is None
 
 
 def test_negative_zero_renders_one_value_in_the_event(db_session: Session) -> None:
@@ -617,6 +657,11 @@ def test_canonical_hashes_normalize_equivalent_payloads() -> None:
         uuid.UUID(int=7), _patch_request(3, **without_notes)
     )
     assert update_hash != variant_hash(3, notes=None)
+    # The author takes part in the material, like the outcome contract.
+    assert update_hash != canonical_update_hash(
+        uuid.UUID(int=7),
+        _patch_request(3, updated_by="author-b", **patch_kwargs),
+    )
     # Negative zero and plain zero are the same amount: one canonical
     # string, not two shapes of the same value (review finding S-c).
     assert canonical_update_hash(
@@ -1163,6 +1208,59 @@ def test_decision_transition_requires_a_complete_target_shape(
     assert stored is not None
     assert stored.decision is ActionDecision.MANUAL_REVIEW
     assert stored.version == 0
+
+
+def test_manual_review_transition_to_accepted_keeps_suggestion(
+    db_session: Session,
+) -> None:
+    """The accepted target keeps the cited suggestion and lands planned:
+    one updated event records the decision, the implied status and the
+    action block the row never had (review finding S-e)."""
+    prediction = _seed(db_session, "C-RA-MR-ACC")
+    detail, _ = create_action(
+        db_session,
+        _create_request(
+            prediction.id,
+            decision=ActionDecision.MANUAL_REVIEW,
+            action_type=None,
+            owner=None,
+            suggestion={
+                "source": "worklist",
+                "suggested_action_type": ActionType.EMAIL,
+            },
+        ),
+        idempotency_key="ret-mr-acc",
+    )
+    decided, replay = update_action(
+        db_session,
+        detail.id,
+        _patch_request(
+            0,
+            decision=ActionDecision.ACCEPTED,
+            action_type=ActionType.CALL,
+            owner="owner-a",
+        ),
+        idempotency_key="ret-mr-acc-go",
+    )
+    assert replay is False
+    assert decided.decision is ActionDecision.ACCEPTED
+    assert decided.status is ActionStatus.PLANNED
+    assert decided.action_type is ActionType.CALL
+    assert decided.owner == "owner-a"
+    assert decided.suggestion_source == "worklist"  # kept, not cleared
+    assert decided.suggested_action_type is ActionType.EMAIL
+    assert decided.version == 1
+    updated = next(
+        event for event in decided.events if event.event_type is ActionEventType.UPDATED
+    )
+    assert updated.payload == {
+        "changes": {
+            "decision": {"from": "manual_review", "to": "accepted"},
+            "status": {"from": None, "to": "planned"},
+            "action_type": {"from": None, "to": "call"},
+            "owner": {"from": None, "to": "owner-a"},
+        }
+    }
 
 
 def test_manual_review_transition_to_rejected_keeps_reason(

@@ -586,16 +586,19 @@ def _plan_update(
     final_reason = (
         request.decision_reason if "decision_reason" in sent else action.decision_reason
     )
-    final_source = (
-        request.suggestion.source
-        if "suggestion" in sent and request.suggestion is not None
-        else action.suggestion_source
-    )
-    final_suggested = (
-        request.suggestion.suggested_action_type
-        if "suggestion" in sent and request.suggestion is not None
-        else action.suggested_action_type
-    )
+    if "suggestion" in sent:
+        # An explicit null clears the pair; anything else is the pair sent.
+        final_source = (
+            request.suggestion.source if request.suggestion is not None else None
+        )
+        final_suggested = (
+            request.suggestion.suggested_action_type
+            if request.suggestion is not None
+            else None
+        )
+    else:
+        final_source = action.suggestion_source
+        final_suggested = action.suggested_action_type
     if final_decision in EXECUTABLE_DECISIONS and final_action_type is None:
         raise ActionNotEditableError("an executable decision requires an action_type")
     if final_action_type is not None and final_decision not in EXECUTABLE_DECISIONS:

@@ -58,8 +58,27 @@ _AUTHOR_MAX_LENGTH = 128
 _FREE_TEXT_MAX_LENGTH = 1000
 
 
-def _trim(value: str) -> str:
+def _trim(value: str | None) -> str | None:
+    """Trim an optional text value; ``None`` passes through untouched."""
+    if value is None:
+        return None
     return value.strip()
+
+
+# Optional text keeps its constraint on the string branch only: a bare
+# ``Annotated[str | None, Field(min_length=1)]`` would try to measure the
+# null itself. A PEP 695 alias makes ``FreeText | None`` read naturally
+# and keeps the trim + bounds in one place.
+type FreeText = Annotated[
+    str,
+    BeforeValidator(_trim),
+    Field(min_length=1, max_length=_FREE_TEXT_MAX_LENGTH),
+]
+type AuthorName = Annotated[
+    str,
+    BeforeValidator(_trim),
+    Field(min_length=1, max_length=_AUTHOR_MAX_LENGTH),
+]
 
 
 def _require_utc_offset(value: datetime | None) -> datetime | None:
@@ -116,39 +135,19 @@ class RetentionActionCreateRequest(BaseModel):  # type: ignore[explicit-any]  # 
 
     prediction_id: uuid.UUID
     decision: ActionDecision
-    decision_reason: Annotated[
-        str | None,
-        BeforeValidator(_trim),
-        Field(min_length=1, max_length=_FREE_TEXT_MAX_LENGTH),
-    ] = None
+    decision_reason: FreeText | None = None
     suggestion: SuggestionRef | None = None
     action_type: ActionType | None = None
-    owner: Annotated[
-        str | None,
-        BeforeValidator(_trim),
-        Field(min_length=1, max_length=_AUTHOR_MAX_LENGTH),
-    ] = None
+    owner: AuthorName | None = None
     sla_due_at: Annotated[
         datetime | None,
         AfterValidator(_require_utc_offset),
         Field(description="Deadline with an explicit UTC offset"),
     ] = None
-    eligibility: Annotated[
-        str | None,
-        BeforeValidator(_trim),
-        Field(min_length=1, max_length=_FREE_TEXT_MAX_LENGTH),
-    ] = None
+    eligibility: FreeText | None = None
     estimated_cost: Annotated[Decimal | None, Field(ge=0)] = None
-    notes: Annotated[
-        str | None,
-        BeforeValidator(_trim),
-        Field(min_length=1, max_length=_FREE_TEXT_MAX_LENGTH),
-    ] = None
-    created_by: Annotated[
-        str,
-        BeforeValidator(_trim),
-        Field(min_length=1, max_length=_AUTHOR_MAX_LENGTH),
-    ]
+    notes: FreeText | None = None
+    created_by: AuthorName
 
     @model_validator(mode="after")
     def _mirror_decision_bundles(self) -> RetentionActionCreateRequest:
@@ -161,6 +160,10 @@ class RetentionActionCreateRequest(BaseModel):  # type: ignore[explicit-any]  # 
                 raise ValueError("an executable decision requires an action_type")
             if self.owner is None:
                 raise ValueError("an executable decision requires an owner")
+            if decision is not ActionDecision.DIRECT and self.suggestion is None:
+                raise ValueError(
+                    "accepted/adjusted decisions must cite the suggestion"
+                )
         else:
             if self.action_type is not None:
                 raise ValueError(f"a {decision.value} decision carries no action_type")
@@ -189,46 +192,22 @@ class RetentionActionPatchRequest(BaseModel):  # type: ignore[explicit-any]  # i
         ge=0,
         description="Action version the patch was built from (optimistic concurrency)",
     )
-    updated_by: Annotated[
-        str,
-        BeforeValidator(_trim),
-        Field(min_length=1, max_length=_AUTHOR_MAX_LENGTH),
-    ]
+    updated_by: AuthorName
     status: ActionStatus | None = None
-    status_reason: Annotated[
-        str | None,
-        BeforeValidator(_trim),
-        Field(min_length=1, max_length=_AUTHOR_MAX_LENGTH),
-    ] = None
+    status_reason: AuthorName | None = None
     decision: ActionDecision | None = None
-    decision_reason: Annotated[
-        str | None,
-        BeforeValidator(_trim),
-        Field(min_length=1, max_length=_FREE_TEXT_MAX_LENGTH),
-    ] = None
+    decision_reason: FreeText | None = None
     suggestion: SuggestionRef | None = None
     action_type: ActionType | None = None
-    owner: Annotated[
-        str | None,
-        BeforeValidator(_trim),
-        Field(min_length=1, max_length=_AUTHOR_MAX_LENGTH),
-    ] = None
+    owner: AuthorName | None = None
     sla_due_at: Annotated[
         datetime | None,
         AfterValidator(_require_utc_offset),
         Field(description="Deadline with an explicit UTC offset"),
     ] = None
-    eligibility: Annotated[
-        str | None,
-        BeforeValidator(_trim),
-        Field(min_length=1, max_length=_FREE_TEXT_MAX_LENGTH),
-    ] = None
+    eligibility: FreeText | None = None
     estimated_cost: Annotated[Decimal | None, Field(ge=0)] = None
-    notes: Annotated[
-        str | None,
-        BeforeValidator(_trim),
-        Field(min_length=1, max_length=_FREE_TEXT_MAX_LENGTH),
-    ] = None
+    notes: FreeText | None = None
 
     @model_validator(mode="after")
     def _mirror_patch_rules(self) -> RetentionActionPatchRequest:

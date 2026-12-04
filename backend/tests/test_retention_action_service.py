@@ -285,6 +285,25 @@ def test_oversized_event_snapshot_is_refused_deterministically(
     assert stored is not None
     assert stored.version == 0
     assert stored.notes is None
+    # The same guard covers the create door: an oversized created snapshot
+    # is refused before the action row exists at all.
+    wide_prediction = _seed(db_session, "C-RA-PAYLOAD-CREATE")
+    with pytest.raises(ActionPayloadTooLargeError):
+        create_action(
+            db_session,
+            _create_request(
+                wide_prediction.id,
+                decision=ActionDecision.ACCEPTED,
+                action_type=ActionType.CALL,
+                owner="😀" * 128,
+                decision_reason=wide,
+                eligibility=wide,
+                notes=wide,
+                suggestion={"source": wide, "suggested_action_type": ActionType.EMAIL},
+            ),
+            idempotency_key="ret-payload-create",
+        )
+    assert _registry_row(db_session, "ret-payload-create") is None
 
 
 class _DiagOrigin(Exception):

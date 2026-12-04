@@ -17,12 +17,15 @@ reaches it is a bug): executable decisions carry ``action_type`` and
 decisions carry neither. Updates run a single bulk UPDATE conditioned on
 ``version`` that carries field changes, status transitions and decision
 transitions together — never two statements. ``updated_at`` is set
-explicitly in that statement because a Core UPDATE bypasses the ORM's
-client-side ``onupdate`` (documented on the model). Terminal statuses
-(``done``/``cancelled``/``failed``) and a ``rejected`` decision freeze
-the execution and decision fields while notes stay editable; a decision
-is immutable except from ``manual_review``. Every accepted mutation
-appends exactly one event to the history in the same transaction.
+explicitly in that statement to pin the service clock: the ORM applies
+its client-side ``onupdate`` to a bulk UPDATE executed through the
+session, but with the DB clock, while the service stamps the same
+deterministic ``_now()`` instant as ``executed_at`` (testable by
+patching). Terminal statuses (``done``/``cancelled``/``failed``) and a
+``rejected`` decision freeze the execution and decision fields while
+notes stay editable; a decision is immutable except from
+``manual_review``. Every accepted mutation appends exactly one event to
+the history in the same transaction.
 """
 
 from __future__ import annotations
@@ -502,8 +505,11 @@ def _plan_update(
     version bump, no event — the idempotency key still registers, so its
     retry replays instead of re-deciding against drifted state.
 
-    ``updated_at`` must be set explicitly in the statement: a Core UPDATE
-    bypasses the ORM's client-side ``onupdate`` (model docstring).
+    ``updated_at`` must be set explicitly in the statement to pin the
+    service clock: the ORM applies its client-side ``onupdate`` to a bulk
+    UPDATE executed through the session (measured), but with the DB clock
+    — the explicit value keeps ``updated_at`` on the same deterministic
+    ``_now()`` instant the event timestamps use (model docstring).
     """
     sent = request.model_fields_set
     # A decision is terminal in two ways: a closed lifecycle status, and a
@@ -738,6 +744,11 @@ def update_action(
     nothing and writes no event — and still verifies ``expected_version``,
     because the optimistic guard applies to the state the client built
     the request from, change or not.
+
+    The session is the unit of work — the guards read the identity map of
+    the session that called this service, and HTTP hands one
+    request-scoped session per call (the same rule as the outcome
+    writer).
     """
     key = _require_key(idempotency_key)
     payload_hash = canonical_update_hash(action_id, request)

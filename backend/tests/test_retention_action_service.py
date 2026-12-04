@@ -70,7 +70,7 @@ from tests.conftest import _alembic_config
 SCORE_AT = datetime(2026, 1, 1, tzinfo=UTC)
 SLA_DUE_AT = datetime(2026, 7, 1, tzinfo=UTC)
 # The service clock, patched to a fixed future instant where exactness
-# matters (the executed_at stamp and the updated_at bypass proof).
+# matters (the executed_at stamp and the updated_at clock proof).
 FIXED_NOW = datetime(2027, 1, 1, tzinfo=UTC)
 
 
@@ -693,9 +693,9 @@ def test_patch_status_transitions_stamp_execution_and_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``planned → done`` stamps ``executed_at`` and moves ``updated_at``
-    — the bulk UPDATE sets it explicitly because Core bypasses the ORM
-    ``onupdate`` — while ``planned → cancelled`` carries the client's
-    reason into the event."""
+    — the bulk UPDATE pins both to the same patched service clock (the
+    ORM's own ``onupdate`` would stamp the DB clock instead) — while
+    ``planned → cancelled`` carries the client's reason into the event."""
     monkeypatch.setattr("app.services.actions._now", lambda: FIXED_NOW)
 
     done_prediction = _seed(db_session, "C-RA-DONE")
@@ -714,8 +714,9 @@ def test_patch_status_transitions_stamp_execution_and_reason(
     assert closed.version == 1
     assert closed.status is ActionStatus.DONE
     assert closed.executed_at == FIXED_NOW
-    # The bypass proof: without the explicit updated_at in the UPDATE, the
-    # column would still carry the creation instant.
+    # The clock proof: updated_at carries the same patched service instant
+    # as executed_at — deterministically past the creation stamp, which the
+    # ORM's onupdate (DB clock) could not provide.
     assert closed.updated_at == FIXED_NOW
     assert closed.created_at < FIXED_NOW
     assert closed.updated_by == "patcher-a"

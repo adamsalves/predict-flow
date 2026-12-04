@@ -405,6 +405,70 @@ def test_retry_same_key_replays_current_state_without_writes(
     assert len(replayed.events) == 2
 
 
+def test_replay_reflects_state_changed_by_another_session(fresh_db_url: str) -> None:
+    """A replay answers the CURRENT stored state, not a snapshot: another
+    session's committed edit shows up in the retry's answer through both
+    doors — the create replay and the update replay (review finding I3,
+    contract c). The reading session must hold a strong reference to the
+    row it answered earlier: the identity map is weak, and a collected
+    entry would make a stale answer look fresh even with the re-read
+    intact (review finding N3)."""
+    engine = _fresh_engine(fresh_db_url)
+    try:
+        factory = sessionmaker(bind=engine, expire_on_commit=False)
+        setup = factory()
+        ext = f"C-RA-STALE-{uuid.uuid4().hex[:8]}"
+        prediction = _seed(setup, ext)
+        setup.close()
+
+        reader = factory()
+        writer = factory()
+        try:
+            created, created_replay = create_action(
+                reader,
+                _create_request(prediction.id, notes="first"),
+                idempotency_key="ret-stale-create",
+            )
+            assert created_replay is False
+            # Pin the row the reader already answered.
+            held = reader.scalar(
+                select(RetentionAction).where(RetentionAction.id == created.id)
+            )
+            assert held is not None
+
+            edited, _ = update_action(
+                writer,
+                created.id,
+                _patch_request(0, notes="edited elsewhere"),
+                idempotency_key="ret-stale-patch",
+            )
+            assert edited.notes == "edited elsewhere"
+
+            # The create door replays the key and answers the fresh state.
+            replayed_create, create_replay = create_action(
+                reader,
+                _create_request(prediction.id, notes="first"),
+                idempotency_key="ret-stale-create",
+            )
+            assert create_replay is True
+            assert replayed_create.notes == "edited elsewhere"  # not "first"
+
+            # The update door replays the patch key the same way.
+            replayed_update, update_replay = update_action(
+                reader,
+                created.id,
+                _patch_request(0, notes="edited elsewhere"),
+                idempotency_key="ret-stale-patch",
+            )
+            assert update_replay is True
+            assert replayed_update.notes == "edited elsewhere"
+        finally:
+            reader.close()
+            writer.close()
+    finally:
+        engine.dispose()
+
+
 def test_same_key_different_payload_conflicts(db_session: Session) -> None:
     prediction = _seed(db_session, "C-RA-CONF")
     first = _create_request(prediction.id)
@@ -1192,14 +1256,18 @@ def test_create_race_same_key_single_registry_row(
         first = factory()
         second = factory()
         key = f"ret-race-{uuid.uuid4().hex[:8]}"
+        # The registry INSERT flushes inside commit (nothing is flushed
+        # before it in create): the rendezvous holds both commits while
+        # each transaction still holds its pending registry row —
+        # deterministic race, no sleeps (lesson #80).
         barrier = threading.Barrier(2)
+        commit_waits: list[int] = []
         real_commit = Session.commit
 
         def barrier_commit(self: Session) -> None:
-            # Hold both commits while each transaction still holds its
-            # pending registry row (deterministic race, no sleeps).
             if any(isinstance(obj, RetentionActionIdempotency) for obj in self.new):
                 barrier.wait(timeout=10)
+                commit_waits.append(1)
             real_commit(self)
 
         monkeypatch.setattr(Session, "commit", barrier_commit)
@@ -1222,6 +1290,8 @@ def test_create_race_same_key_single_registry_row(
             detail, replay = winner
             assert replay is False
             assert isinstance(loser, IdempotencyConflictError)
+            # Exactly one rendezvous per thread.
+            assert len(commit_waits) == 2
 
             check = factory()
             try:
@@ -1271,18 +1341,25 @@ def test_create_race_same_prediction_open_action_conflicts(
         second = factory()
         key_a = f"ret-open-a-{uuid.uuid4().hex[:8]}"
         key_b = f"ret-open-b-{uuid.uuid4().hex[:8]}"
+        # The action INSERT leaves at the service's explicit flush (the id
+        # feeds the event and the registry row), not inside commit: the
+        # rendezvous holds both sessions at the flush, immediately before
+        # the statements contend for the same partial-index entry (lesson
+        # #80: the barrier sits at the conflicting statement). Scoped by
+        # ``racing`` — the reopen phase below also pends an action, and an
+        # unscoped barrier would hang a one-party wait (review finding N2).
+        racing = True
         barrier = threading.Barrier(2)
-        real_commit = Session.commit
+        flush_waits: list[int] = []
+        real_flush = Session.flush
 
-        def barrier_commit(self: Session) -> None:
-            # The action INSERT flushes inside commit: hold both commits
-            # while each transaction still holds its pending action (the
-            # barrier sits before the conflicting statement — lesson #80).
-            if any(isinstance(obj, RetentionAction) for obj in self.new):
+        def barrier_flush(self: Session) -> None:
+            if racing and any(isinstance(obj, RetentionAction) for obj in self.new):
                 barrier.wait(timeout=10)
-            real_commit(self)
+                flush_waits.append(1)
+            real_flush(self)
 
-        monkeypatch.setattr(Session, "commit", barrier_commit)
+        monkeypatch.setattr(Session, "flush", barrier_flush)
         try:
             with ThreadPoolExecutor(max_workers=2) as pool:
                 futures = [
@@ -1303,9 +1380,13 @@ def test_create_race_same_prediction_open_action_conflicts(
             assert replay is False
             assert detail.status is ActionStatus.PLANNED
             assert isinstance(loser, ConcurrencyConflictError)
+            # Exactly one rendezvous per thread: the barrier made the race
+            # deterministic instead of timing-dependent.
+            assert len(flush_waits) == 2
         finally:
             first.close()
             second.close()
+        racing = False
 
         # After the winner closes, the prediction leaves the partial
         # index: a NEW planned action passes (the worklist rule of #19).

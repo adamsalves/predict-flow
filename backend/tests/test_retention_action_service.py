@@ -796,6 +796,57 @@ def test_noop_patch_registers_key_without_event_or_bump(db_session: Session) -> 
         )
 
 
+def test_rejected_decision_freezes_but_notes_stay_editable(
+    db_session: Session,
+) -> None:
+    """A rejected decision is terminal from birth (review decision I2):
+    the reason, the owner and every execution field freeze, while notes
+    stay editable with the usual bump and updated event."""
+    prediction = _seed(db_session, "C-RA-REJ-FROZEN")
+    detail, _ = create_action(
+        db_session,
+        _create_request(
+            prediction.id,
+            decision=ActionDecision.REJECTED,
+            action_type=None,
+            owner="owner-a",
+            decision_reason="already on an annual contract",
+        ),
+        idempotency_key="ret-rej-frozen",
+    )
+    assert detail.status is None
+    with pytest.raises(ActionNotEditableError):  # the reason is frozen too
+        update_action(
+            db_session,
+            detail.id,
+            _patch_request(0, decision_reason="a different reason"),
+            idempotency_key="ret-rej-frozen-1",
+        )
+    with pytest.raises(ActionNotEditableError):  # the owner freezes as well
+        update_action(
+            db_session,
+            detail.id,
+            _patch_request(0, owner="owner-b"),
+            idempotency_key="ret-rej-frozen-2",
+        )
+    # Notes are the one field a rejected decision still accepts.
+    edited, replay = update_action(
+        db_session,
+        detail.id,
+        _patch_request(0, notes="context for the annual audit"),
+        idempotency_key="ret-rej-frozen-3",
+    )
+    assert replay is False
+    assert edited.version == 1
+    assert edited.notes == "context for the annual audit"
+    updated = next(
+        event for event in edited.events if event.event_type is ActionEventType.UPDATED
+    )
+    assert updated.payload == {
+        "changes": {"notes": {"from": None, "to": "context for the annual audit"}}
+    }
+
+
 def test_manual_review_transition_to_direct_is_one_update_event(
     db_session: Session,
 ) -> None:

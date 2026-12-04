@@ -19,10 +19,10 @@ decisions carry neither. Updates run a single bulk UPDATE conditioned on
 transitions together — never two statements. ``updated_at`` is set
 explicitly in that statement because a Core UPDATE bypasses the ORM's
 client-side ``onupdate`` (documented on the model). Terminal statuses
-(``done``/``cancelled``/``failed``) freeze the execution and decision
-fields while notes stay editable; a decision is immutable except from
-``manual_review``. Every accepted mutation appends exactly one event to
-the history in the same transaction.
+(``done``/``cancelled``/``failed``) and a ``rejected`` decision freeze
+the execution and decision fields while notes stay editable; a decision
+is immutable except from ``manual_review``. Every accepted mutation
+appends exactly one event to the history in the same transaction.
 """
 
 from __future__ import annotations
@@ -499,7 +499,15 @@ def _plan_update(
     bypasses the ORM's client-side ``onupdate`` (model docstring).
     """
     sent = request.model_fields_set
-    terminal = action.status in _TERMINAL_STATUSES
+    # A decision is terminal in two ways: a closed lifecycle status, and a
+    # rejection — both freeze the execution and decision fields (review
+    # decision I2). Notes are planned separately and never freeze; a
+    # manual_review decision transitioning to rejected in the same patch
+    # is judged by the STORED state, so the transition still lands.
+    terminal = (
+        action.status in _TERMINAL_STATUSES
+        or action.decision is ActionDecision.REJECTED
+    )
     values: dict[str, object] = {}
     changes: dict[str, JsonValue] = {}
     status_transition: ActionStatus | None = None
@@ -514,7 +522,9 @@ def _plan_update(
         if field not in sent or new == old:
             return
         if terminal:
-            raise ActionNotEditableError(f"{field} is frozen on a terminal action")
+            raise ActionNotEditableError(
+                f"{field} is frozen on a terminal action or a rejected decision"
+            )
         values[field] = new
         changes[field] = {"from": _json_value(old), "to": _json_value(new)}
 
@@ -570,7 +580,7 @@ def _plan_update(
         ):
             if terminal:
                 raise ActionNotEditableError(
-                    "suggestion is frozen on a terminal action"
+                    "suggestion is frozen on a terminal action or a rejected decision"
                 )
             values["suggestion_source"] = new_source
             values["suggested_action_type"] = new_type

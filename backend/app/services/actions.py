@@ -151,7 +151,9 @@ def _json_value(value: _StoredValue) -> JsonValue:
     if isinstance(value, datetime):
         return value.astimezone(UTC).isoformat()
     if isinstance(value, Decimal):
-        return str(value.quantize(Decimal("0.01")))
+        # Same zero normalization as the hash material: the event payload
+        # and the canonical form must render one value, not two shapes.
+        return str(value.quantize(Decimal("0.01")) + Decimal("0"))
     return value
 
 
@@ -178,7 +180,12 @@ def _datetime_material(value: datetime | None) -> JsonValue:
 
 
 def _decimal_material(value: Decimal | None) -> JsonValue:
-    return None if value is None else str(value.quantize(Decimal("0.01")))
+    # Adding a signed zero normalizes -0.00 to 0.00 (same exponent kept,
+    # any non-zero value untouched), so equivalent amounts render one
+    # canonical string.
+    return (
+        None if value is None else str(value.quantize(Decimal("0.01")) + Decimal("0"))
+    )
 
 
 def _payload_nodes(payload: JsonValue) -> int:

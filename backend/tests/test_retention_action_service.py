@@ -284,6 +284,29 @@ def test_oversized_event_snapshot_is_refused_deterministically(
     assert stored.notes is None
 
 
+def test_negative_zero_renders_one_value_in_the_event(db_session: Session) -> None:
+    """The event payload renders a negative-zero amount exactly as the
+    canonical hash material does: one value, not two shapes of zero."""
+    prediction = _seed(db_session, "C-RA-NEGZERO")
+    detail, _ = create_action(
+        db_session,
+        _create_request(prediction.id),
+        idempotency_key="ret-negzero",
+    )
+    edited, _ = update_action(
+        db_session,
+        detail.id,
+        _patch_request(0, estimated_cost=Decimal("-0.00")),
+        idempotency_key="ret-negzero-go",
+    )
+    updated = next(
+        event for event in edited.events if event.event_type is ActionEventType.UPDATED
+    )
+    assert updated.payload == {
+        "changes": {"estimated_cost": {"from": None, "to": "0.00"}}
+    }
+
+
 def test_payload_estimate_counts_the_jsonb_jentries() -> None:
     """The estimate is conservative where a bare dump length is not: a
     payload of many small pairs fits the text budget while its jsonb form
@@ -594,6 +617,15 @@ def test_canonical_hashes_normalize_equivalent_payloads() -> None:
         uuid.UUID(int=7), _patch_request(3, **without_notes)
     )
     assert update_hash != variant_hash(3, notes=None)
+    # Negative zero and plain zero are the same amount: one canonical
+    # string, not two shapes of the same value (review finding S-c).
+    assert canonical_update_hash(
+        uuid.UUID(int=7),
+        _patch_request(3, estimated_cost=Decimal("-0.00")),
+    ) == canonical_update_hash(
+        uuid.UUID(int=7),
+        _patch_request(3, estimated_cost=Decimal("0.00")),
+    )
     # An equivalent patch at other UTC offsets / decimal shapes is the
     # same operation.
     shifted = _patch_request(

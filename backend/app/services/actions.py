@@ -936,7 +936,9 @@ def outcomes_report(
       done action (the ``decision_action_bundle`` CHECK pairs a lifecycle
       status with the action, so a done row always carries its type): no
       defensive guard is added — a typeless done row would be a bank bug
-      to surface, not a branch to hide.
+      to surface, not a branch to hide. Rows come out ordered by
+      ``action_type`` ascending — a deterministic output order, not a
+      semantic claim.
     * ``actions_by_status`` / ``actions_by_decision`` report the WHOLE
       origin-filtered population as selection context (any status or
       decision, planned through failed — the report answers how the
@@ -992,7 +994,7 @@ def outcomes_report(
             # decision_action_bundle CHECK (an executable decision always
             # carries the action): the generic Mapped[ActionType | None]
             # column type cannot express that population invariant, and a
-            # runtime guard would be the unreachable branch lição #54
+            # runtime guard would be the unreachable branch lesson #54
             # forbids — a typeless done row is a bank bug for pydantic to
             # surface, never a branch to hide. Justification registered in
             # the PR's "Decisões e desvios".

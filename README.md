@@ -220,8 +220,36 @@ PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
   python -m app.cli.batch --batch-key jornada-2026-12 --dry-run
 PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
   DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
+  python -m app.cli.batch --batch-key jornada-2026-12 --dry-run
+PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
+  DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
   BATCH_CHUNK_SIZE=50 \
   python -m app.cli.batch --batch-key jornada-2026-12 --origin prospective
+```
+
+## Ações de retenção: `/api/v1/actions` (issue #19)
+
+CRUD idempotente das decisões de retenção sobre predições (ADR-0011/0014/0015):
+
+- **`POST /api/v1/actions`** registra uma decisão contra uma predição identificada (sandbox anônimo não é acionável → **400** `prediction_not_actionable`; predição desconhecida → **404** `prediction_not_found`). Decisões executáveis (`direct`/`accepted`/`adjusted`) exigem `action_type` + `owner` e nascem `planned` (**201**); `rejected` (exige `decision_reason`) e `manual_review` não criam ação. `Idempotency-Key` obrigatória (ADR-0014): retry equivalente → **200** com o estado ATUAL da ação (nunca snapshot da primeira resposta), mesma chave com payload divergente ou contra outro alvo → **409** `idempotency_conflict`; a primeira escrita concorrente é arbitrada pelo banco (perdedor 409 ou replay — nunca duplicata).
+- **`PATCH /api/v1/actions/{action_id}`** aplica transições de status (`done` carimba `executed_at`; `cancelled`/`failed` exigem `status_reason`) e de decisão (imutável, exceto a partir de `manual_review`) num único UPDATE condicionado a `expected_version` — versão obsoleta → **409** `concurrency_conflict`. Estados terminais (`done`/`cancelled`/`failed`) e a decisão `rejected` congelam os campos de execução/decisão; as notas continuam editáveis em qualquer estado.
+- **`GET /api/v1/actions`** lista decisões paginadas (#40: `limit` 1–100, `created_at DESC` + tiebreak `id`), com filtros `status`, `action_type`, `decision`, `prediction_id`, `customer_id_ext` e `data_origin` — **sem default**: decisão é trabalho em qualquer origem, e identidade desconhecida devolve página vazia, não erro.
+- **`GET /api/v1/actions/{action_id}`** devolve o estado corrente + histórico append-only (`created`/`updated`/`status_changed`, mais antigo primeiro — imutável por trigger, D5).
+- Cada mutação aceita anexa **exatamente um evento de auditoria** na mesma transação; o snapshot de auditoria tem teto de 16 KB, estimado em bytes antes do INSERT (estouro → **400** `action_payload_too_large`, determinístico — a CHECK do banco fica como defesa final).
+
+## Relatório "outcomes observados por ação": `GET /api/v1/actions/outcomes-report` (issue #19)
+
+Contagens **descritivas** de outcomes observados por tipo de ação executada (ADR-0011 — leia também "Limites da evidência" no topo deste README):
+
+- **O que conta**: ações com `status="done"` da origem pedida, agrupadas por `action_type`, com buckets que **particionam** o total — `churned` (`actual_churn=true`), `not_churned` (`false`), `censored` (observação formalmente censurada, sem outcome) e `without_outcome` (sem outcome gravado, janela em aberto inclusive). A soma dos buckets é sempre `done_actions`.
+- **Contexto de seleção**: `actions_by_status` e `actions_by_decision` cobrem a população **inteira** da origem (qualquer status/decisão) — `rejected`/`manual_review` não têm ação e aparecem só em `actions_by_decision`. O que a seleção conta, a maturidade, a incerteza e a não-causalidade viajam na própria resposta, nas notas fixas (`selection_note`, `maturity_note`, `uncertainty_note`, `non_causal_note`).
+- **Origem**: `data_origin` default `prospective` no servidor; filas de `demo_backfill`/`historical_test` só sob pedido explícito (`?data_origin=historical_test`). População vazia → **200** com `rows=[]` e contagens zeradas (nunca erro) — sem **404** e sem **503** (nenhum modelo no caminho de leitura), apenas as respostas comuns {422, 500}.
+- **Maturidade (ADR-0005)**: `not_churned` nunca conta janela em aberto — o negativo prospectivo só é gravado após a janela completa de outcome (CHECK do banco); a leitura não aplica critério de data próprio, lê o outcome que o lado de escrita aceitou.
+- **Não-causalidade (ADR-0011)**: tratados e não-tratados não são comparáveis (diferem em risco, elegibilidade e critério de escolha) — os números são descritivos, **nunca** efeito, eficácia ou ROI da ação; retenção incremental exige desenho controlado, preferencialmente randomizado. As contagens são cruas e de amostra pequena: sem intervalo de confiança e sem leitura de taxa.
+
+```bash
+curl 'http://127.0.0.1:8000/api/v1/actions/outcomes-report'
+curl 'http://127.0.0.1:8000/api/v1/actions/outcomes-report?data_origin=historical_test'
 ```
 
 ## Testes

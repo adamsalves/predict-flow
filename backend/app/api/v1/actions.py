@@ -26,6 +26,7 @@ from app.schemas.pagination import Page, PageParams
 from app.schemas.retention_action import (
     RetentionActionCreateRequest,
     RetentionActionDetail,
+    RetentionActionOutcomesReport,
     RetentionActionPatchRequest,
     RetentionActionSummary,
 )
@@ -164,6 +165,30 @@ def list_actions(
 
 
 @router.get(
+    "/actions/outcomes-report",
+    response_model=RetentionActionOutcomesReport,
+)
+def get_outcomes_report(
+    session: Annotated[Session, Depends(get_session)],
+    data_origin: DataOrigin = DataOrigin.PROSPECTIVE,
+) -> RetentionActionOutcomesReport:
+    """Observed outcomes aggregated by action type (issue #19, C4/C5).
+
+    Descriptive counts over the executed (``done``) actions of one data
+    origin, with the selection context of the whole origin-filtered
+    population and the standing caveat notes (selection, maturity,
+    uncertainty, non-causality — ADR-0011): the numbers describe what
+    happened, never the effect, efficacy or ROI of an action. The origin
+    defaults to ``prospective`` on the server, like the prediction
+    listing; an empty population is a valid 200 report with zero rows,
+    so no 404 is declared, and no route here needs the model, so no 503
+    either — only the common {422, 500} responses apply. Read-only: no
+    idempotency key and no pagination.
+    """
+    return actions.outcomes_report(session, data_origin=data_origin)
+
+
+@router.get(
     "/actions/{action_id}",
     response_model=RetentionActionDetail,
     responses={
@@ -179,11 +204,11 @@ def get_action(
 ) -> RetentionActionDetail:
     """One action's current state plus its history, oldest first (issue #19).
 
-    Route order (D10): PR 4 declares ``GET /actions/outcomes-report``
-    BEFORE this ``{action_id}`` route in the file — the literal report
-    path must win over the path parameter. While the report route does
-    not exist yet, a request to ``/actions/outcomes-report`` falls into
-    ``{action_id}`` and fails UUID validation with the common 422
-    envelope: an expected interim state, not a bug.
+    Route order (D10): the literal report path
+    ``GET /actions/outcomes-report`` is declared BEFORE this
+    ``{action_id}`` route in the file — a literal path always wins over
+    the path parameter, so the report answers the literal path directly
+    and only UUID paths reach this handler (proved by a test that gets
+    200 with the report name, never the 422 of the UUID fallback).
     """
     return actions.get_action(session, action_id)

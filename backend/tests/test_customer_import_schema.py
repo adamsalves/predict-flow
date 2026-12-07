@@ -9,6 +9,7 @@ domain (the same INSERT now violates).
 """
 
 import os
+import re
 import uuid
 from datetime import UTC, datetime
 
@@ -88,6 +89,23 @@ def _constraints_mentioning(url: str, needle: str) -> set[str]:
         engine.dispose()
 
 
+def _comparable(expression: str) -> str:
+    """A comparable form of a CHECK expression: lowercase, type casts and
+    parentheses stripped, whitespace collapsed. Safe for the registry's
+    plain CHECKs — none mixes AND and OR across terms, so removing the
+    parentheses never regroups the predicate — while the enum CHECKs are
+    excluded instead (Postgres rewrites their IN list to the stored
+    ``= ANY(ARRAY[...])`` form, lesson of PR #48)."""
+    lowered = expression.lower()
+    lowered = re.sub(r"::[a-z]+", "", lowered)
+    lowered = lowered.translate(str.maketrans("()", "  "))
+    if lowered.startswith("check "):
+        # pg_get_constraintdef prefixes the definition with the keyword;
+        # the model side carries none.
+        lowered = lowered[len("check ") :]
+    return " ".join(lowered.split())
+
+
 def test_import_schema_upgrades_and_downgrades_to_parent(
     fresh_db_url: str,
 ) -> None:
@@ -125,10 +143,11 @@ def test_origin_checks_keep_their_names_and_gain_demo_import(
 
 
 def test_model_declares_exactly_the_catalog_checks(fresh_db_url: str) -> None:
-    """The ORM metadata mirrors the migration's named CHECKs, both ways.
-    The ``alembic check`` gate does not compare CHECK constraints
-    (verified: removing one from the model passes the gate), so this
-    parity is what keeps a future autogenerate from dropping one."""
+    """The ORM metadata mirrors the migration's named CHECKs and UNIQUEs,
+    both ways. The ``alembic check`` gate does not compare CHECK
+    constraints (verified: removing one from the model passes the gate),
+    so this parity is what keeps a future autogenerate from dropping
+    one."""
     command.upgrade(_alembic_config(fresh_db_url), "head")
     table = Base.metadata.tables["customer_imports"]
     model_checks = {
@@ -137,6 +156,39 @@ def test_model_declares_exactly_the_catalog_checks(fresh_db_url: str) -> None:
         if isinstance(constraint, sa.CheckConstraint)
     }
     assert model_checks == _constraint_names(fresh_db_url, "customer_imports", "c")
+    # The key's unique constraint is part of the same promise: the
+    # service resolves the first-write race by the driver-reported name,
+    # so a model side renamed away from the catalog would break that
+    # translation invisibly (killed mutant: renamed unique in the model).
+    model_uniques = {
+        str(constraint.name)
+        for constraint in table.constraints
+        if isinstance(constraint, sa.UniqueConstraint)
+    }
+    assert model_uniques == _constraint_names(fresh_db_url, "customer_imports", "u")
+
+
+def test_model_checks_mean_what_the_catalog_enforces(fresh_db_url: str) -> None:
+    """Content parity, not just name parity: the model's CHECK condition
+    is what the catalog enforces, compared through the normalized forms.
+    A model side that drifts — an inverted bundle, a relaxed bound —
+    passes the name parity AND the ``alembic check`` gate alike (both
+    re-proven by mutation: the gate compares unique constraints by name
+    but never CHECK contents), so this test is the guard the schema
+    actually has. The enum CHECKs are excluded: Postgres rewrites their
+    IN list to the stored ``= ANY(ARRAY[...])`` form."""
+    command.upgrade(_alembic_config(fresh_db_url), "head")
+    table = Base.metadata.tables["customer_imports"]
+    model_checks = {
+        str(constraint.name): str(constraint.sqltext)
+        for constraint in table.constraints
+        if isinstance(constraint, sa.CheckConstraint)
+        and "IN (" not in str(constraint.sqltext)
+    }
+    catalog = _check_definitions(fresh_db_url, set(model_checks))
+    assert set(catalog) == set(model_checks)
+    for name, sqltext in model_checks.items():
+        assert _comparable(sqltext) == _comparable(catalog[name]), name
 
 
 def test_customer_imports_indexes_are_minimal(fresh_db_url: str) -> None:

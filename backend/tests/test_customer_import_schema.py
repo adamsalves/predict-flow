@@ -8,6 +8,10 @@ origin violates the named CHECK, and the downgrade restores the old
 domain (the same INSERT now violates).
 """
 
+import os
+import uuid
+from datetime import UTC, datetime
+
 import pytest
 import sqlalchemy as sa
 from alembic import command
@@ -15,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.constraints import violated_constraint
+from app.models import CustomerImport, DataOrigin, ImportStatus, JsonValue
 from app.models.base import Base
 from tests.conftest import _alembic_config
 from tests.test_batch_migration import _constraint_names
@@ -234,3 +239,203 @@ def test_downgrade_restores_the_rejecting_origin_check(fresh_db_url: str) -> Non
             transaction.rollback()
     finally:
         engine.dispose()
+
+
+# --- Row behavior of the registry (real Postgres, ADR-0012) ---
+
+_STARTED_AT = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+_COMPLETED_AT = datetime(2026, 12, 1, 12, 5, tzinfo=UTC)
+_REPORT: dict[str, JsonValue] = {
+    "counts": {"inserted": 3, "updated": 0, "unchanged": 1, "invalid": 0}
+}
+
+# A raw registry insert the CHECKs judge by value: the Python enum never
+# sees the statement, so the named CHECKs are the only protection in play.
+_IMPORT_INSERT = (
+    "INSERT INTO customer_imports ("
+    " idempotency_key, file_sha256, origin, author, status, report, started_at"
+    ") VALUES (:key, :sha, :origin, :author, :status, CAST(:report AS jsonb), now())"
+)
+
+
+def _import_row(**overrides: object) -> CustomerImport:
+    """A valid running import: the shape the service's first transaction
+    persists (issue #22 D3)."""
+    row = CustomerImport(
+        idempotency_key=f"key-{uuid.uuid4().hex[:8]}",
+        file_sha256="a" * 64,
+        origin=DataOrigin.DEMO_IMPORT,
+        author="ops",
+        status=ImportStatus.RUNNING,
+        started_at=_STARTED_AT,
+    )
+    for field, value in overrides.items():
+        setattr(row, field, value)
+    return row
+
+
+def _violated_by(session: Session, statement: str, params: dict[str, object]) -> str:
+    """Run a raw INSERT inside a savepoint; return the violated
+    constraint's driver-reported name or fail when the insert lands."""
+    nested = session.begin_nested()
+    try:
+        session.execute(sa.text(statement), params)
+    except IntegrityError as exc:
+        nested.rollback()
+        name = violated_constraint(exc)
+        assert name is not None, "driver did not report the violated constraint"
+        return name
+    else:
+        nested.commit()
+        pytest.fail(f"insert accepted: {statement}")
+
+
+def test_running_row_is_accepted(db_session: Session) -> None:
+    db_session.add(_import_row())
+    db_session.flush()
+
+
+def test_completed_row_with_report_is_accepted(db_session: Session) -> None:
+    db_session.add(
+        _import_row(
+            status=ImportStatus.COMPLETED,
+            report=_REPORT,
+            completed_at=_COMPLETED_AT,
+        )
+    )
+    db_session.flush()
+
+
+def test_column_defaults_are_served_by_the_database(db_session: Session) -> None:
+    """``id`` comes from ``gen_random_uuid`` and the timestamps from
+    ``now()``: server-side defaults, not client-side conventions."""
+    row = _import_row()
+    db_session.add(row)
+    db_session.flush()
+    assert isinstance(row.id, uuid.UUID)
+    assert row.created_at is not None
+    assert row.updated_at is not None
+    assert row.completed_at is None
+    assert row.report is None
+
+
+def test_invented_status_hits_the_named_check(db_session: Session) -> None:
+    # The report satisfies the lifecycle bundle, so the status CHECK —
+    # not the bundle — is the constraint the invented value violates
+    # (Postgres reports one violated CHECK per statement).
+    assert (
+        _violated_by(
+            db_session,
+            _IMPORT_INSERT,
+            {
+                "key": "k",
+                "sha": "a" * 64,
+                "origin": "demo_import",
+                "author": "ops",
+                "status": "pending",
+                "report": "{}",
+            },
+        )
+        == "ck_customer_imports_status"
+    )
+
+
+def test_invented_origin_hits_the_named_check_in_the_registry(
+    db_session: Session,
+) -> None:
+    """The registry's own origin CHECK carries the same widened domain:
+    an invented origin violates it by name (issue #22 D1)."""
+    assert (
+        _violated_by(
+            db_session,
+            _IMPORT_INSERT,
+            {
+                "key": "k",
+                "sha": "a" * 64,
+                "origin": "csv_import",
+                "author": "ops",
+                "status": "running",
+                "report": None,
+            },
+        )
+        == "ck_customer_imports_origin"
+    )
+
+
+def test_completed_without_report_rejected(db_session: Session) -> None:
+    """A reportless completion is the fabricated history the bundle
+    forbids: the crash window ends in ``running``, never in a mute
+    ``completed`` (issue #22 D3)."""
+    db_session.add(_import_row(status=ImportStatus.COMPLETED))
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+
+
+def test_completed_at_before_started_at_rejected(db_session: Session) -> None:
+    """A completion stamped before the run started is impossible history
+    (the same ``*_window_order`` form as the validity windows)."""
+    db_session.add(
+        _import_row(
+            status=ImportStatus.COMPLETED,
+            report=_REPORT,
+            started_at=_COMPLETED_AT,
+            completed_at=_STARTED_AT,
+        )
+    )
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+
+
+@pytest.mark.parametrize("bytes_count", [20000, 12000])
+def test_report_over_limit_rejected(db_session: Session, bytes_count: int) -> None:
+    # Random hex stays incompressible, so the limit applies either way
+    # (lesson of issue #7/PR #48: ``pg_column_size`` measures the
+    # uncompressed value at write time). The smaller blob (24 KB when
+    # hexed) pins the boundary at 16 KB — a relaxed 32 KB limit would
+    # accept it.
+    db_session.add(
+        _import_row(
+            status=ImportStatus.COMPLETED,
+            report={"blob": os.urandom(bytes_count).hex()},
+            completed_at=_COMPLETED_AT,
+        )
+    )
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+
+
+def test_small_report_accepted(db_session: Session) -> None:
+    db_session.add(
+        _import_row(
+            status=ImportStatus.COMPLETED,
+            report={"blob": os.urandom(2000).hex()},
+            completed_at=_COMPLETED_AT,
+        )
+    )
+    db_session.flush()
+
+
+def test_non_hex_file_sha256_rejected(db_session: Session) -> None:
+    db_session.add(_import_row(file_sha256="z" * 64))
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+
+
+@pytest.mark.parametrize("author", ["", "   "])
+def test_blank_author_rejected(db_session: Session, author: str) -> None:
+    db_session.add(_import_row(author=author))
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+
+
+def test_duplicate_key_reports_the_unique_name(db_session: Session) -> None:
+    """The service of the follow-up PR resolves the concurrent first-write
+    race by this driver-reported name (ADR-0014, issue #22 D4): the
+    unique constraint is readable, not an anonymous index violation."""
+    key = f"key-{uuid.uuid4().hex[:8]}"
+    db_session.add(_import_row(idempotency_key=key))
+    db_session.flush()
+    db_session.add(_import_row(idempotency_key=key))
+    with pytest.raises(IntegrityError) as excinfo:
+        db_session.flush()
+    assert violated_constraint(excinfo.value) == "uq_customer_imports_idempotency_key"

@@ -806,3 +806,222 @@ def test_not_churned_and_censored_buckets_partition_the_null_rest(
         after["actions_by_decision"]["direct"]
         == before["actions_by_decision"].get("direct", 0) + 2
     )
+
+
+def test_rows_group_by_action_type(
+    predict_client: TestClient, migrated_db_url: str
+) -> None:
+    """Two executed action types land as two separate rows — the
+    aggregation is per action type, never a single merged bucket (the
+    GROUP BY killer, issue #19)."""
+    before = predict_client.get(_REPORT_URL).json()
+    call_prediction: str = _post_prediction(predict_client, _ext()).json()[
+        "prediction_id"
+    ]
+    call_action: str = _post_action(
+        predict_client, call_prediction, _key(), _create_body(call_prediction)
+    ).json()["id"]
+    assert (
+        _patch_action(predict_client, call_action, _key(), _patch_body()).status_code
+        == 200
+    )
+    email_prediction: str = _post_prediction(predict_client, _ext()).json()[
+        "prediction_id"
+    ]
+    email_action: str = _post_action(
+        predict_client,
+        email_prediction,
+        _key(),
+        _create_body(email_prediction, action_type="email"),
+    ).json()["id"]
+    assert (
+        _patch_action(predict_client, email_action, _key(), _patch_body()).status_code
+        == 200
+    )
+
+    after = predict_client.get(_REPORT_URL).json()
+    types = [row["action_type"] for row in after["rows"]]
+    assert len(types) == len(set(types))  # exactly one row per action type
+    assert {"call", "email"} <= set(types)
+    before_counts = {row["action_type"]: row["done_actions"] for row in before["rows"]}
+    after_counts = {row["action_type"]: row["done_actions"] for row in after["rows"]}
+    # Each fresh action joins its OWN type's row — the counts moved one by
+    # one, never merged into a single bucket.
+    assert after_counts["call"] == before_counts.get("call", 0) + 1
+    assert after_counts["email"] == before_counts.get("email", 0) + 1
+    assert (
+        sum(row["done_actions"] for row in after["rows"])
+        == after["actions_by_status"]["done"]
+    )
+
+
+def test_default_origin_is_prospective_and_other_origins_stay_out(
+    predict_client: TestClient, migrated_db_url: str
+) -> None:
+    """The server default is prospective (like the prediction listing): an
+    executed action over a historical_test prediction never leaks into
+    the default report and appears only under the explicit origin."""
+    default_before = predict_client.get(_REPORT_URL).json()
+    with _service_db(migrated_db_url) as session:
+        historical_prediction = str(
+            _seed_prediction(session, _ext(), origin=DataOrigin.HISTORICAL_TEST).id
+        )
+    historical_action: str = _post_action(
+        predict_client,
+        historical_prediction,
+        _key(),
+        _create_body(historical_prediction, action_type="call"),
+    ).json()["id"]
+    assert (
+        _patch_action(
+            predict_client, historical_action, _key(), _patch_body()
+        ).status_code
+        == 200
+    )
+
+    default_after = predict_client.get(_REPORT_URL).json()
+    assert default_after == default_before  # the historical action leaks nowhere
+    explicit = predict_client.get(
+        _REPORT_URL, params={"data_origin": "historical_test"}
+    )
+    assert explicit.status_code == 200
+    body = explicit.json()
+    assert body["data_origin"] == "historical_test"
+    # The historical population of the module is exactly this test's row.
+    assert [row["action_type"] for row in body["rows"]] == ["call"]
+    row = body["rows"][0]
+    assert row["done_actions"] == 1
+    assert row["without_outcome"] == 1  # no outcome recorded for it
+    assert row["churned"] == 0
+    assert row["not_churned"] == 0
+    assert row["censored"] == 0
+    # Enum-key serialization is locked here: plain values, never class
+    # names ("done", not "ActionStatus.DONE").
+    assert body["actions_by_status"] == {"done": 1}
+    assert body["actions_by_decision"] == {"direct": 1}
+    assert (
+        sum(item["done_actions"] for item in body["rows"])
+        == body["actions_by_status"]["done"]
+    )
+
+
+def test_selection_context_reports_decisions_without_actions(
+    predict_client: TestClient,
+) -> None:
+    """C4: rejected and manual_review decisions — which carry no action
+    and no outcome — still count in actions_by_decision: the selection
+    context reports how the whole population was decided (issue #19)."""
+    before = predict_client.get(_REPORT_URL).json()
+    rejected_prediction: str = _post_prediction(predict_client, _ext()).json()[
+        "prediction_id"
+    ]
+    rejected = predict_client.post(
+        "/api/v1/actions",
+        json={
+            "prediction_id": rejected_prediction,
+            "decision": "rejected",
+            "decision_reason": "outside the contact budget",
+            "created_by": "analyst-a",
+        },
+        headers={"Idempotency-Key": _key()},
+    )
+    assert rejected.status_code == 201
+    review_prediction: str = _post_prediction(predict_client, _ext()).json()[
+        "prediction_id"
+    ]
+    review = predict_client.post(
+        "/api/v1/actions",
+        json={
+            "prediction_id": review_prediction,
+            "decision": "manual_review",
+            "created_by": "analyst-a",
+        },
+        headers={"Idempotency-Key": _key()},
+    )
+    assert review.status_code == 201
+
+    after = predict_client.get(_REPORT_URL).json()
+    assert (
+        after["actions_by_decision"]["rejected"]
+        == before["actions_by_decision"].get("rejected", 0) + 1
+    )
+    assert (
+        after["actions_by_decision"]["manual_review"]
+        == before["actions_by_decision"].get("manual_review", 0) + 1
+    )
+    assert after["rows"] == before["rows"]  # neither decision creates an action
+    assert after["actions_by_status"] == before["actions_by_status"]
+
+
+def test_report_shape_carries_no_effect_claim(predict_client: TestClient) -> None:
+    """C5: the response shape is frozen — the six top-level keys, the six
+    row keys of raw counts and the four note fields — with no effect,
+    ROI or incremental field to fill, and the non-causal note always
+    present and non-empty (ADR-0011)."""
+    body = predict_client.get(_REPORT_URL).json()
+    assert set(body) == {
+        "report_name",
+        "data_origin",
+        "rows",
+        "actions_by_status",
+        "actions_by_decision",
+        "notes",
+    }
+    for row in body["rows"]:
+        assert set(row) == {
+            "action_type",
+            "done_actions",
+            "churned",
+            "not_churned",
+            "censored",
+            "without_outcome",
+        }
+    assert set(body["notes"]) == {
+        "selection_note",
+        "maturity_note",
+        "uncertainty_note",
+        "non_causal_note",
+    }
+    assert body["notes"]["non_causal_note"].strip() != ""
+    assert "ADR-0011" in body["notes"]["non_causal_note"]
+    effect_tokens = ("roi", "effect", "incremental", "uplift", "efficacy")
+    keys = (
+        [key for key in body]
+        + [key for row in body["rows"] for key in row]
+        + list(body["notes"])
+    )
+    assert not any(token in key for key in keys for token in effect_tokens)
+
+
+def test_openapi_declares_the_report_route(predict_client: TestClient) -> None:
+    """The report path is declared in the contract with exactly the common
+    error responses — no 404 (an empty population is a 200 report) and no
+    503 (no route needs the model) — and without the Idempotency-Key the
+    write routes require (read-only aggregation, issue #19)."""
+    spec = predict_client.get("/api/openapi.json").json()
+    report = spec["paths"]["/api/v1/actions/outcomes-report"]["get"]
+    assert set(report["responses"]) == {"200", "422", "500"}
+    report_ref: str = report["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ]["$ref"]
+    assert report_ref.endswith("RetentionActionOutcomesReport")
+    assert report["tags"] == ["actions"]
+    query_params = {
+        parameter["name"]
+        for parameter in report["parameters"]
+        if parameter["in"] == "query"
+    }
+    assert query_params == {"data_origin"}
+    origin_param = next(
+        parameter
+        for parameter in report["parameters"]
+        if parameter["name"] == "data_origin"
+    )
+    assert origin_param["required"] is False
+    assert origin_param["schema"]["default"] == "prospective"
+    required_headers = [
+        parameter
+        for parameter in report["parameters"]
+        if parameter["in"] == "header" and parameter["required"]
+    ]
+    assert required_headers == []  # read-only: no Idempotency-Key

@@ -29,6 +29,15 @@ from tests.test_migrations import _index_names, _table_names
 PARENT = "533ead0a16ce"
 IMPORT_TABLES = {"customer_imports"}
 
+# The widened origin domain the migration's swap must produce, and the
+# exact pre-revision set the downgrade must restore. Member-set
+# exactness on both sides: a presence probe passes a list with a bogus
+# extra member (surviving mutants in triage — absence is not exactness).
+WIDENED_ORIGIN_MEMBERS = frozenset(
+    {"demo_backfill", "demo_import", "historical_test", "prospective"}
+)
+ORIGINAL_ORIGIN_MEMBERS = frozenset({"demo_backfill", "historical_test", "prospective"})
+
 # Every catalog CHECK built from the DataOrigin domain (the migration's
 # inventory): three ``data_origin`` columns plus the nullable
 # ``outcome_origin`` of ``churn_predictions``, which shares the Python
@@ -70,6 +79,12 @@ def _check_definitions(url: str, names: set[str]) -> dict[str, str]:
             return {str(row[0]): str(row[1]) for row in rows}
     finally:
         engine.dispose()
+
+
+def _quoted_members(definition: str) -> frozenset[str]:
+    """The quoted string literals of a CHECK definition — the member
+    list Postgres stores as ``= ANY(ARRAY[...])``."""
+    return frozenset(re.findall(r"'([a-z_]+)'", definition))
 
 
 def _constraints_mentioning(url: str, needle: str) -> set[str]:
@@ -132,15 +147,24 @@ def test_origin_checks_keep_their_names_and_gain_demo_import(
     """The swap preserves the exact catalog names (lesson of PR #48: the
     enum CHECK is emitted with the type DDL and never shows up in the
     autogenerate diff — the catalog is the inventory) and widens every
-    CHECK built from the DataOrigin domain, keeping the pre-existing
-    members accepted."""
+    CHECK built from the DataOrigin domain. The member set is asserted
+    exactly, not by presence: a widened list carrying a bogus extra
+    member would pass a substring probe (killed mutants in triage)."""
     command.upgrade(_alembic_config(fresh_db_url), "head")
     definitions = _check_definitions(fresh_db_url, ORIGIN_CHECKS)
     assert set(definitions) == ORIGIN_CHECKS
     for name, definition in definitions.items():
-        assert "demo_import" in definition, name
-        for member in ("demo_backfill", "historical_test", "prospective"):
-            assert member in definition, name
+        assert _quoted_members(definition) == WIDENED_ORIGIN_MEMBERS, name
+    # The registry's own origin CHECK carries the Python enum's member
+    # set on both sides: the model derives it from the enum, the
+    # migration from its hard-coded list — exact-set equality pins them
+    # together (an enum drifting from the migration passes the alembic
+    # check gate and the name parity alike).
+    registry = _check_definitions(fresh_db_url, {"ck_customer_imports_origin"})
+    column_type = Base.metadata.tables["customer_imports"].c.origin.type
+    assert isinstance(column_type, sa.Enum)
+    model_members = set(column_type.enums)
+    assert _quoted_members(registry["ck_customer_imports_origin"]) == model_members
 
 
 def test_model_declares_exactly_the_catalog_checks(fresh_db_url: str) -> None:
@@ -290,6 +314,13 @@ def test_downgrade_restores_the_rejecting_origin_check(fresh_db_url: str) -> Non
                 {"origin": "demo_backfill", "digest": "a" * 64},
             )
             transaction.rollback()
+        # Exactness on the way down too (killed mutant: a downgrade
+        # restoring a bogus member passes an absence probe): the four
+        # CHECKs go back to the pre-revision member set, no extras.
+        restored = _check_definitions(fresh_db_url, ORIGIN_CHECKS)
+        assert set(restored) == ORIGIN_CHECKS
+        for name, definition in restored.items():
+            assert _quoted_members(definition) == ORIGINAL_ORIGIN_MEMBERS, name
     finally:
         engine.dispose()
 

@@ -19,9 +19,17 @@ type JsonValue = JsonScalar | list[JsonValue] | dict[str, JsonValue]
 
 
 class DataOrigin(StrEnum):
-    """Explicit data origin (ADR-0006): never inferred, always stored."""
+    """Explicit data origin (ADR-0006): never inferred, always stored.
+
+    ``demo_import`` marks rows written by the CSV bulk import (issue #22,
+    D1): honest provenance for demo data that is neither the reconciled
+    backfill nor an observed outcome. The import never writes
+    ``prospective``/``historical_test`` — the service pins the value, so
+    a scoring batch can filter by origin without trusting the request.
+    """
 
     DEMO_BACKFILL = "demo_backfill"
+    DEMO_IMPORT = "demo_import"
     HISTORICAL_TEST = "historical_test"
     PROSPECTIVE = "prospective"
 

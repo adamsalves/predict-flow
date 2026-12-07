@@ -12,6 +12,7 @@ from app.models.base import (
 from app.models.batch import Batch, BatchItem
 from app.models.churn_prediction import ChurnPrediction
 from app.models.customer import Customer
+from app.models.customer_import import CustomerImport, ImportStatus
 from app.models.customer_service import CustomerService
 from app.models.outcome_idempotency import OutcomeIdempotency
 from app.models.retention_action import (
@@ -39,8 +40,10 @@ __all__ = [
     "BatchStatus",
     "ChurnPrediction",
     "Customer",
+    "CustomerImport",
     "CustomerService",
     "DataOrigin",
+    "ImportStatus",
     "JsonScalar",
     "JsonValue",
     "OutcomeIdempotency",

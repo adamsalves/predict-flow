@@ -11,6 +11,7 @@ DOMAIN_TABLES = {
     "customers",
     "customer_services",
     "churn_predictions",
+    "customer_imports",
     "outcome_idempotency",
     "retention_actions",
     "retention_action_events",

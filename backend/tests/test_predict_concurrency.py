@@ -159,17 +159,33 @@ def test_concurrent_distinct_customers_all_persist_consistently(
         responses = list(
             pool.map(
                 _post,
-                [TestClient(predict_client.app)] * 4,
+                [TestClient(predict_client.app) for _ in range(4)],
                 keys,
                 customers,
             )
         )
-    assert all(resp.status_code == 201 for resp in responses)
+    # A burst of 4 against the default ceiling of 2 legitimately
+    # saturates the semaphore while cold caches hold the permits (issue
+    # #76): the excess requests fail fast with 429 — product behavior
+    # covered by its own dedicated test
+    # (test_limit_is_enforced_and_excess_fails_fast). This test asserts
+    # the persistence invariant over the ADMITTED subset: whatever the
+    # scheduler admits, each admitted key persists exactly once and each
+    # admitted customer ends with exactly one current prediction.
+    accepted_keys = [
+        key for key, resp in zip(keys, responses) if resp.status_code == 201
+    ]
+    assert accepted_keys, "the burst must admit at least one request"
+    assert all(
+        resp.status_code == 429 for resp in responses if resp.status_code != 201
+    ), "rejected requests must fail fast with 429, never an error"
     engine = create_engine(migrated_db_url)
     try:
         with Session(engine) as session:
             rows = session.scalars(
-                select(ChurnPrediction).where(ChurnPrediction.idempotency_key.in_(keys))
+                select(ChurnPrediction).where(
+                    ChurnPrediction.idempotency_key.in_(accepted_keys)
+                )
             ).all()
             current_per_customer = session.scalar(
                 select(func.count(ChurnPrediction.id))
@@ -184,8 +200,10 @@ def test_concurrent_distinct_customers_all_persist_consistently(
             )
     finally:
         engine.dispose()
-    assert len(rows) == 4
-    assert current_per_customer == 4  # one current prediction per customer
+    assert len(rows) == len(accepted_keys)  # one row per admitted key
+    # one current prediction per ADMITTED customer (rejected requests
+    # persist nothing, so their customers contribute no current row)
+    assert current_per_customer == len(accepted_keys)
 
 
 def test_same_customer_different_keys_activation_race_returns_409(

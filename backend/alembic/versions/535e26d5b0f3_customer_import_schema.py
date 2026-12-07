@@ -141,12 +141,21 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "author <> '' AND author = btrim(author)", name="author_normalized"
         ),
-        # Lifecycle bundles (issue #22 D3): a completed import carries
-        # its report and a running one has none yet — a crash between
-        # the chunk transactions can leave a running row, never a
-        # reportless completion.
+        # Lifecycle bundles (issue #22 D3), bidirectional like the
+        # decision/action bundle of issue #19: a completed import
+        # carries its report, a running one carries none, and a
+        # reportless completion — the fabricated history a crash window
+        # must never produce — violates by name. The first term abstains
+        # on statuses outside the domain so the status CHECK stays the
+        # reported violation for an invented status (deterministic
+        # attribution, the same convention the race translation uses).
+        # No IN list in the text: Postgres rewrites one to
+        # ``= ANY(ARRAY[...])`` at parse time and the model↔catalog
+        # content parity compares texts, not shapes.
         sa.CheckConstraint(
-            "status = 'running' OR report IS NOT NULL",
+            "(status <> 'running' AND status <> 'completed')"
+            " OR (status = 'running' AND report IS NULL)"
+            " OR (status = 'completed' AND report IS NOT NULL)",
             name="report_completed_bundle",
         ),
         sa.CheckConstraint(

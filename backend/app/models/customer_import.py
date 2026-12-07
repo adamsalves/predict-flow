@@ -81,10 +81,17 @@ class CustomerImport(Base):
         sa.CheckConstraint(
             "author <> '' AND author = btrim(author)", name="author_normalized"
         ),
-        # A completed import carries its report and a running one has
-        # none yet (issue #22 D3).
+        # Bidirectional lifecycle bundle (issue #22 D3, the shape of the
+        # decision/action bundle of issue #19): a completed import
+        # carries its report and a running one has none yet — a report
+        # on a running row is fabricated history in the other
+        # direction. The out-of-domain first term keeps the status CHECK
+        # the reported violation for an invented status; no IN list, so
+        # the model↔catalog content parity compares identical texts.
         sa.CheckConstraint(
-            "status = 'running' OR report IS NOT NULL",
+            "(status <> 'running' AND status <> 'completed')"
+            " OR (status = 'running' AND report IS NULL)"
+            " OR (status = 'completed' AND report IS NOT NULL)",
             name="report_completed_bundle",
         ),
         sa.CheckConstraint(

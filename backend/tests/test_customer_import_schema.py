@@ -91,11 +91,12 @@ def _constraints_mentioning(url: str, needle: str) -> set[str]:
 
 def _comparable(expression: str) -> str:
     """A comparable form of a CHECK expression: lowercase, type casts and
-    parentheses stripped, whitespace collapsed. Safe for the registry's
-    plain CHECKs — none mixes AND and OR across terms, so removing the
-    parentheses never regroups the predicate — while the enum CHECKs are
-    excluded instead (Postgres rewrites their IN list to the stored
-    ``= ANY(ARRAY[...])`` form, lesson of PR #48)."""
+    parentheses stripped, whitespace collapsed. The model and the
+    migration carry the same source text for every registry CHECK, and
+    Postgres stores that text verbatim — rewriting only the enum IN
+    lists (excluded below) and its own casts — so stripping parentheses
+    never regroups one side differently from the other, including for
+    the multi-term ``report_completed_bundle``."""
     lowered = expression.lower()
     lowered = re.sub(r"::[a-z]+", "", lowered)
     lowered = lowered.translate(str.maketrans("()", "  "))
@@ -372,9 +373,10 @@ def test_column_defaults_are_served_by_the_database(db_session: Session) -> None
 
 
 def test_invented_status_hits_the_named_check(db_session: Session) -> None:
-    # The report satisfies the lifecycle bundle, so the status CHECK —
-    # not the bundle — is the constraint the invented value violates
-    # (Postgres reports one violated CHECK per statement).
+    # The bundle abstains on statuses outside the domain (its first
+    # term), so the status CHECK — not the bundle — is the constraint
+    # the invented value violates (Postgres reports one violated CHECK
+    # per statement; deterministic attribution keeps the name usable).
     assert (
         _violated_by(
             db_session,
@@ -411,6 +413,27 @@ def test_invented_origin_hits_the_named_check_in_the_registry(
             },
         )
         == "ck_customer_imports_origin"
+    )
+
+
+def test_running_row_with_report_rejected(db_session: Session) -> None:
+    """The bundle is bidirectional: a report on a running row is the same
+    fabricated history in the other direction — the report belongs to
+    the transaction that completes the run (issue #22 D3)."""
+    assert (
+        _violated_by(
+            db_session,
+            _IMPORT_INSERT,
+            {
+                "key": "k",
+                "sha": "a" * 64,
+                "origin": "demo_import",
+                "author": "ops",
+                "status": "running",
+                "report": "{}",
+            },
+        )
+        == "ck_customer_imports_report_completed_bundle"
     )
 
 

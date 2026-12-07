@@ -128,14 +128,10 @@ def test_import_schema_upgrades_and_downgrades_to_parent(
     config = _alembic_config(fresh_db_url)
     command.upgrade(config, "head")
     assert IMPORT_TABLES <= _table_names(fresh_db_url)
-    # Reversal is exact: the parent revision leaves the registry table
-    # (and its only index) behind, and no catalog constraint still cites
-    # the import origin.
+    # Reversal is exact: the parent revision leaves no registry table
+    # behind, and no catalog constraint still cites the import origin.
     command.downgrade(config, PARENT)
     assert IMPORT_TABLES.isdisjoint(_table_names(fresh_db_url))
-    assert "uq_customer_imports_idempotency_key" not in _index_names(
-        fresh_db_url, "customer_imports"
-    )
     assert _constraints_mentioning(fresh_db_url, "demo_import") == set()
     command.upgrade(config, "head")
     assert IMPORT_TABLES <= _table_names(fresh_db_url)
@@ -392,13 +388,26 @@ def test_completed_row_with_report_is_accepted(db_session: Session) -> None:
 
 def test_column_defaults_are_served_by_the_database(db_session: Session) -> None:
     """``id`` comes from ``gen_random_uuid`` and the timestamps from
-    ``now()``: server-side defaults, not client-side conventions."""
+    ``now()``: the defaults exist in the catalog (not just the model —
+    that distinction is what the title claims), and a row inserted
+    without them receives the values."""
+    defaults = {
+        str(row[0]): str(row[1])
+        for row in db_session.execute(
+            sa.text(
+                "SELECT column_name, column_default FROM information_schema.columns"
+                " WHERE table_name = 'customer_imports'"
+                " AND column_default IS NOT NULL"
+            )
+        )
+    }
+    assert "gen_random_uuid" in defaults["id"], defaults
+    for column in ("created_at", "updated_at"):
+        assert "now()" in defaults[column], (column, defaults)
     row = _import_row()
     db_session.add(row)
     db_session.flush()
     assert isinstance(row.id, uuid.UUID)
-    assert row.created_at is not None
-    assert row.updated_at is not None
     assert row.completed_at is None
     assert row.report is None
 

@@ -220,9 +220,6 @@ PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
   python -m app.cli.batch --batch-key jornada-2026-12 --dry-run
 PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
   DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
-  python -m app.cli.batch --batch-key jornada-2026-12 --dry-run
-PYTHONPATH=backend MODEL_PATH=models MODEL_VERSION=v1 \
-  DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
   BATCH_CHUNK_SIZE=50 \
   python -m app.cli.batch --batch-key jornada-2026-12 --origin prospective
 ```
@@ -243,7 +240,7 @@ Contagens **descritivas** de outcomes observados por tipo de ação executada (A
 
 - **O que conta**: ações com `status="done"` da origem pedida, agrupadas por `action_type`, com buckets que **particionam** o total — `churned` (`actual_churn=true`), `not_churned` (`false`), `censored` (observação formalmente censurada, sem outcome) e `without_outcome` (sem outcome gravado, janela em aberto inclusive). A soma dos buckets é sempre `done_actions`.
 - **Contexto de seleção**: `actions_by_status` e `actions_by_decision` cobrem a população **inteira** da origem (qualquer status/decisão) — `rejected`/`manual_review` não têm ação e aparecem só em `actions_by_decision`. O que a seleção conta, a maturidade, a incerteza e a não-causalidade viajam na própria resposta, nas notas fixas (`selection_note`, `maturity_note`, `uncertainty_note`, `non_causal_note`).
-- **Origem**: `data_origin` default `prospective` no servidor; filas de `demo_backfill`/`historical_test` só sob pedido explícito (`?data_origin=historical_test`). População vazia → **200** com `rows=[]` e contagens zeradas (nunca erro) — sem **404** e sem **503** (nenhum modelo no caminho de leitura), apenas as respostas comuns {422, 500}.
+- **Origem**: `data_origin` default `prospective` no servidor; filas de `demo_backfill`/`historical_test` só sob pedido explícito (`?data_origin=historical_test`). População vazia → **200** com `rows=[]` e contextos de contagem vazios, lidos como zeros (nunca erro) — sem **404** e sem **503** (nenhum modelo no caminho de leitura), apenas as respostas comuns {422, 500}.
 - **Maturidade (ADR-0005)**: `not_churned` nunca conta janela em aberto — o negativo prospectivo só é gravado após a janela completa de outcome (CHECK do banco); a leitura não aplica critério de data próprio, lê o outcome que o lado de escrita aceitou.
 - **Não-causalidade (ADR-0011)**: tratados e não-tratados não são comparáveis (diferem em risco, elegibilidade e critério de escolha) — os números são descritivos, **nunca** efeito, eficácia ou ROI da ação; retenção incremental exige desenho controlado, preferencialmente randomizado. As contagens são cruas e de amostra pequena: sem intervalo de confiança e sem leitura de taxa.
 

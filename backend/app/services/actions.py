@@ -37,7 +37,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import NamedTuple
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
@@ -65,6 +65,9 @@ from app.schemas.retention_action import (
     ActionEventResponse,
     RetentionActionCreateRequest,
     RetentionActionDetail,
+    RetentionActionOutcomesNotes,
+    RetentionActionOutcomesReport,
+    RetentionActionOutcomesRow,
     RetentionActionPatchRequest,
     RetentionActionSummary,
     SuggestionRef,
@@ -910,3 +913,139 @@ def list_actions(
         params=params,
     )
     return [_to_summary(row) for row in rows], total
+
+
+def outcomes_report(
+    session: Session, *, data_origin: DataOrigin
+) -> RetentionActionOutcomesReport:
+    """Aggregate observed outcomes by action type (issue #19, C4/C5).
+
+    A read-only aggregation — no commit, no idempotency: the request
+    scope closes the session without any pending work. Three fixed
+    queries, no N+1 (the same precedence as the prediction listing):
+
+    * the bucket rows group EXECUTED actions (``status = 'done'``) by
+      ``action_type``, joining the prediction only to filter by origin —
+      N:1, so the join never duplicates a row. The buckets partition
+      ``done_actions`` exactly: ``churned`` reads ``actual_churn IS
+      TRUE``, ``not_churned`` ``IS FALSE``, and the ``actual_churn IS
+      NULL`` rest splits on the censoring marker (``censored_at`` present
+      implies no outcome, the ``censored_without_outcome`` CHECK) into
+      ``censored`` and ``without_outcome``. Outcome eligibility is the
+      partition, never an exclusion. The action type cannot be NULL on a
+      done action (the ``decision_action_bundle`` CHECK pairs a lifecycle
+      status with the action, so a done row always carries its type): no
+      defensive guard is added — a typeless done row would be a bank bug
+      to surface, not a branch to hide. Rows come out ordered by
+      ``action_type`` ascending — a deterministic output order, not a
+      semantic claim.
+    * ``actions_by_status`` / ``actions_by_decision`` report the WHOLE
+      origin-filtered population as selection context (any status or
+      decision, planned through failed — the report answers how the
+      population was selected, not only what was executed). Decisions
+      without an action (rejected/manual_review) carry no status and
+      appear only in ``actions_by_decision``: the status dict build
+      drops that NULL-status group (the single, reachable guard — the
+      group exists whenever such decisions exist), keeping the
+      ``dict[ActionStatus, int]`` contract free of null keys.
+
+    Maturity is a WRITE-side guarantee: a prospective negative is only
+    accepted by the ``ck_churn_predictions_prospective_negative_maturity``
+    CHECK once ``COALESCE(outcome_updated_at, outcome_recorded_at)`` has
+    passed ``outcome_window_end`` — this SELECT keeps no date criterion
+    of its own. An empty population answers ``rows=[]`` with empty
+    context dicts (read as zeros): an empty report is a valid 200, never
+    an error.
+    """
+    bucket_statement = (
+        select(
+            RetentionAction.action_type,
+            func.count().label("done_actions"),
+            func.count()
+            .filter(ChurnPrediction.actual_churn.is_(True))
+            .label("churned"),
+            func.count()
+            .filter(ChurnPrediction.actual_churn.is_(False))
+            .label("not_churned"),
+            func.count()
+            .filter(
+                ChurnPrediction.actual_churn.is_(None)
+                & ChurnPrediction.censored_at.is_not(None)
+            )
+            .label("censored"),
+            func.count()
+            .filter(
+                ChurnPrediction.actual_churn.is_(None)
+                & ChurnPrediction.censored_at.is_(None)
+            )
+            .label("without_outcome"),
+        )
+        .join(ChurnPrediction, RetentionAction.prediction_id == ChurnPrediction.id)
+        .where(
+            RetentionAction.status == ActionStatus.DONE,
+            ChurnPrediction.data_origin == data_origin,
+        )
+        .group_by(RetentionAction.action_type)
+        .order_by(RetentionAction.action_type.asc())
+    )
+    rows = [
+        RetentionActionOutcomesRow(
+            # The group key of a DONE-action population is non-null by the
+            # decision_action_bundle CHECK (an executable decision always
+            # carries the action): the generic Mapped[ActionType | None]
+            # column type cannot express that population invariant, and a
+            # runtime guard would be the unreachable branch lesson #54
+            # forbids — a typeless done row is a bank bug for pydantic to
+            # surface, never a branch to hide. Justification registered in
+            # the PR's "Decisões e desvios".
+            action_type=action_type,  # type: ignore[arg-type]
+            done_actions=done_actions,
+            churned=churned,
+            not_churned=not_churned,
+            censored=censored,
+            without_outcome=without_outcome,
+        )
+        for (
+            action_type,
+            done_actions,
+            churned,
+            not_churned,
+            censored,
+            without_outcome,
+        ) in session.execute(bucket_statement).all()
+    ]
+
+    status_statement = (
+        select(RetentionAction.status, func.count().label("total"))
+        .join(ChurnPrediction, RetentionAction.prediction_id == ChurnPrediction.id)
+        .where(ChurnPrediction.data_origin == data_origin)
+        .group_by(RetentionAction.status)
+    )
+    # Decisions without an action (rejected/manual_review) group under a
+    # NULL status — the only NULL key this aggregation can produce, and a
+    # REACHABLE one whenever they exist. They belong to the decision
+    # context alone, so the dict build drops that group here (the single
+    # guard; no SQL-side duplicate filter to hide its removal).
+    actions_by_status = {
+        status: total
+        for status, total in session.execute(status_statement).all()
+        if status is not None
+    }
+
+    decision_statement = (
+        select(RetentionAction.decision, func.count().label("total"))
+        .join(ChurnPrediction, RetentionAction.prediction_id == ChurnPrediction.id)
+        .where(ChurnPrediction.data_origin == data_origin)
+        .group_by(RetentionAction.decision)
+    )
+    actions_by_decision = {
+        decision: total for decision, total in session.execute(decision_statement).all()
+    }
+
+    return RetentionActionOutcomesReport(
+        data_origin=data_origin,
+        rows=rows,
+        actions_by_status=actions_by_status,
+        actions_by_decision=actions_by_decision,
+        notes=RetentionActionOutcomesNotes(),
+    )

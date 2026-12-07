@@ -27,6 +27,11 @@ node) and refuses an oversized snapshot with a deterministic domain
 error; the CHECK stays as the final defense there (a violation that
 reaches the bank is a bug). Authors are trimmed, non-empty and capped at
 128 (issue #17 convention).
+
+The read side adds the outcomes-observed-by-action report contracts: one
+aggregation over executed actions joined to their prediction's origin,
+partitioned into observed-outcome buckets, with the fixed caveat notes
+that keep the numbers descriptive (ADR-0011) — never an effect measure.
 """
 
 from __future__ import annotations
@@ -45,7 +50,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.models.base import JsonValue
+from app.models.base import DataOrigin, JsonValue
 from app.models.retention_action import (
     ActionDecision,
     ActionEventType,
@@ -280,3 +285,123 @@ class RetentionActionDetail(RetentionActionSummary):  # type: ignore[explicit-an
     """The current state plus the append-only history, oldest first."""
 
     events: list[ActionEventResponse]
+
+
+# ---------------------------------------------------------------------------
+# Outcomes-observed-by-action report (issue #19, C4/C5) — the read side.
+# ---------------------------------------------------------------------------
+
+# The report name is interface wording aimed at the reader: the exact
+# pt-BR label of issue #19, the confirmed exception to the code-language
+# rule (same status as UI labels). Every other text of the report is
+# English API documentation.
+REPORT_NAME = "outcomes observados por ação"
+
+# C4: the response must inform what the counts select — which actions
+# enter the buckets and which context is reported alongside. English is
+# the language of the API documentation (the report name above is the
+# fixed pt-BR label); ADR-0011 keeps the numbers descriptive.
+OUTCOMES_SELECTION_NOTE = (
+    "Rows count retention actions with status 'done' joined to their "
+    "prediction's data origin, bucketed per action type. The selection "
+    "context (actions_by_status / actions_by_decision) covers the whole "
+    "origin-filtered population: rejected and manual_review decisions "
+    "carry no action and appear only in actions_by_decision."
+)
+
+# Maturity is a WRITE-side guarantee: the
+# ck_churn_predictions_prospective_negative_maturity CHECK only accepts a
+# prospective negative once COALESCE(outcome_updated_at,
+# outcome_recorded_at) has passed outcome_window_end. This report keeps
+# no date criterion of its own — it reads the settled outcome the write
+# side accepted (ADR-0005/0011).
+OUTCOMES_MATURITY_NOTE = (
+    "A prospective 'did not churn' outcome is only written after the "
+    "outcome window has fully matured (database CHECK), so not_churned "
+    "never counts an observation whose window is still open; executed "
+    "actions without a recorded outcome — including open windows — are "
+    "reported as without_outcome."
+)
+
+# Qualitative uncertainty only (D11): no confidence interval is computed
+# at this stage — the populations are small and censored windows are
+# common, so the numbers stay an operational overview.
+OUTCOMES_UNCERTAINTY_NOTE = (
+    "Counts are raw and small-sample: no confidence interval, trend or "
+    "significance is computed, and censored windows are common — read "
+    "them as an operational overview, not as a measured rate."
+)
+
+# C5 / ADR-0011 ("outcomes observados por ação" is not an efficacy
+# evaluation): treated and untreated customers are not comparable, so
+# the numbers are descriptive — never an effect or ROI. This note
+# travels in EVERY response so the boundary reaches every consumer of
+# the report.
+OUTCOMES_NON_CAUSAL_NOTE = (
+    "Observed outcomes by action describe what happened, not what the "
+    "action caused (ADR-0011): treated and untreated customers are not "
+    "comparable — they differ in risk, eligibility and selection — so "
+    "these numbers never measure effect, efficacy or ROI. Incremental "
+    "retention requires a controlled comparison design, preferably "
+    "randomized."
+)
+
+
+class RetentionActionOutcomesNotes(BaseModel):  # type: ignore[explicit-any]  # see PredictRequest
+    """The standing caveats of the report (issue #19, C4/C5).
+
+    Four fixed notes travel with every response — what the counts
+    select, the write-side maturity guarantee of a prospective negative,
+    the qualitative uncertainty of the numbers and the non-causal
+    boundary (ADR-0011): the report informs its own limits.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    selection_note: str = OUTCOMES_SELECTION_NOTE
+    maturity_note: str = OUTCOMES_MATURITY_NOTE
+    uncertainty_note: str = OUTCOMES_UNCERTAINTY_NOTE
+    non_causal_note: str = OUTCOMES_NON_CAUSAL_NOTE
+
+
+class RetentionActionOutcomesRow(BaseModel):  # type: ignore[explicit-any]  # see PredictRequest
+    """One action type's observed outcome buckets (issue #19, C4).
+
+    The buckets partition the executed actions: ``churned``/
+    ``not_churned`` read the recorded outcome, ``censored`` marks the
+    formal absence marker (censoring implies no outcome, the
+    ``censored_without_outcome`` CHECK) and ``without_outcome`` is the
+    not-yet-observed rest. Their sum is always ``done_actions`` —
+    outcome eligibility is the partition, never an exclusion.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    action_type: ActionType
+    done_actions: int
+    churned: int
+    not_churned: int
+    censored: int
+    without_outcome: int
+
+
+class RetentionActionOutcomesReport(BaseModel):  # type: ignore[explicit-any]  # see PredictRequest
+    """The outcomes-observed-by-action report (issue #19, C4/C5).
+
+    ``rows`` carries one row per action type executed in the requested
+    origin — an empty list when the population is empty (a 200 report
+    with zeros, never an error). ``actions_by_status`` and
+    ``actions_by_decision`` report the whole filtered population as
+    selection context, not only executed actions. ``report_name`` is the
+    fixed pt-BR label of the issue: the one interface string of this
+    response; the notes carry the standing caveats (ADR-0011).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    report_name: str = REPORT_NAME
+    data_origin: DataOrigin
+    rows: list[RetentionActionOutcomesRow]
+    actions_by_status: dict[ActionStatus, int]
+    actions_by_decision: dict[ActionDecision, int]
+    notes: RetentionActionOutcomesNotes

@@ -18,15 +18,20 @@ must stay untouched.
 import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.models import RetentionActionIdempotency
+from app.models import ChurnPrediction, DataOrigin, RetentionActionIdempotency
+from app.services.customers import register_customer
+from app.services.outcomes import apply_outcome
+from app.services.predictions import record_prediction
 from tests.conftest import (
     SAMPLE_INPUT,
     _alembic_config,
@@ -137,6 +142,129 @@ def _count_registry(url: str, key: str) -> int:
             )
     finally:
         engine.dispose()
+
+
+# Service-seeding stamps: a past score date with a short window makes a
+# prospective negative MATURE at write time — the HTTP path stamps a
+# future window and the maturity CHECK refuses the negative there (the
+# write-side guarantee the report's maturity note documents).
+_SCORE_AT = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+_OBSERVED_AT = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+
+_REPORT_URL = "/api/v1/actions/outcomes-report"
+
+
+@contextmanager
+def _service_db(migrated_db_url: str) -> Iterator[Session]:
+    """A session on the module database for service-level seeding.
+
+    Prediction and outcome writers commit their own units of work (the
+    same services the API routes call); ``expire_on_commit=False`` keeps
+    the seeded rows usable after the commit, and the engine is disposed
+    when the context closes.
+    """
+    engine = create_engine(migrated_db_url)
+    try:
+        maker = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+        with maker() as session:
+            yield session
+    finally:
+        engine.dispose()
+
+
+def _seed_prediction(
+    session: Session,
+    customer_id_ext: str,
+    *,
+    origin: DataOrigin = DataOrigin.PROSPECTIVE,
+    score_at: datetime = _SCORE_AT,
+    window_days: int | None = 30,
+) -> ChurnPrediction:
+    """Seed a prediction through the recording service (issue #10 path).
+
+    Prospective rows carry the server-stamped window shape over a PAST
+    score date, so a negative outcome is already mature when written —
+    the HTTP path stamps a future window and the maturity CHECK would
+    refuse the negative there. Non-prospective rows carry no window
+    (D4/D6), like every backfill/batch row.
+    """
+    window_start: datetime | None = None
+    window_end: datetime | None = None
+    if origin is DataOrigin.PROSPECTIVE and window_days is not None:
+        window_start = score_at
+        window_end = score_at + timedelta(days=window_days)
+    customer = register_customer(session, customer_id_ext)
+    return record_prediction(
+        session,
+        customer_id=customer.id,
+        batch_id=None,
+        model_version="v1",
+        churn_probability=0.5,
+        decision_threshold=0.34,
+        risk_band="high",
+        factors={"method": "linear"},
+        feature_snapshot={"tenure": 12},
+        feature_schema_version="1",
+        feature_schema_digest="a" * 64,
+        factors_schema_digest="b" * 64,
+        data_origin=origin,
+        score_at=score_at,
+        outcome_window_start=window_start,
+        outcome_window_end=window_end,
+    )
+
+
+def _record_outcome(
+    session: Session, prediction_id: uuid.UUID, actual_churn: bool
+) -> None:
+    """Record one outcome through the idempotent outcome service."""
+    apply_outcome(
+        session,
+        prediction_id,
+        idempotency_key=f"outcome-{uuid.uuid4()}",
+        expected_version=0,
+        actual_churn=actual_churn,
+        recorded_by="analyst-outcome",
+        observed_at=_OBSERVED_AT,
+    )
+
+
+def _censor(session: Session, prediction: ChurnPrediction) -> None:
+    """Mark the formal censoring (censored_at present implies no outcome,
+    the ``censored_without_outcome`` CHECK): the absence marker the
+    report's censored bucket reads."""
+    prediction.censored_at = _OBSERVED_AT
+    session.commit()
+
+
+def test_report_literal_path_wins_over_action_id(predict_client: TestClient) -> None:
+    """D10: the literal report path is declared BEFORE ``{action_id}``, so
+    the GET answers 200 with the report — never the 422 of the UUID
+    fallback route (route order is the contract, not route luck)."""
+    response = predict_client.get(_REPORT_URL)
+    assert response.status_code == 200
+    assert response.json()["report_name"] == "outcomes observados por ação"
+
+
+def test_empty_population_answers_200_zeroed_report(
+    predict_client: TestClient,
+) -> None:
+    """An empty population is a valid report: rows=[], empty context dicts
+    (read as zeros) and the standing notes present — structure over
+    error, so no 404 exists on this route (issue #19)."""
+    response = predict_client.get(_REPORT_URL)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["rows"] == []
+    assert body["actions_by_status"] == {}
+    assert body["actions_by_decision"] == {}
+    assert body["data_origin"] == "prospective"  # the server-side default
+    assert set(body["notes"]) == {
+        "selection_note",
+        "maturity_note",
+        "uncertainty_note",
+        "non_causal_note",
+    }
 
 
 def test_create_executable_action_answers_201_planned(
@@ -515,3 +643,385 @@ def test_openapi_declares_the_action_routes(predict_client: TestClient) -> None:
         "customer_id_ext",
         "data_origin",
     }
+
+
+def test_done_only_rows_with_eligibility_partition(
+    predict_client: TestClient, migrated_db_url: str
+) -> None:
+    """Only executed (done) actions enter the rows, and the buckets
+    partition their observed outcomes: a planned action stays outside the
+    counts while it still counts in the selection context (issue #19)."""
+    before = predict_client.get(_REPORT_URL).json()
+    # A planned action whose prediction already observed churn: outside
+    # the rows (not done), inside the context (planned +1).
+    planned_prediction: str = _post_prediction(predict_client, _ext()).json()[
+        "prediction_id"
+    ]
+    _post_action(
+        predict_client,
+        planned_prediction,
+        _key(),
+        _create_body(planned_prediction, action_type="email"),
+    )
+    with _service_db(migrated_db_url) as session:
+        _record_outcome(session, uuid.UUID(planned_prediction), actual_churn=True)
+    # A done action whose prediction churned: the churned bucket.
+    churned_prediction: str = _post_prediction(predict_client, _ext()).json()[
+        "prediction_id"
+    ]
+    churned_action: str = _post_action(
+        predict_client,
+        churned_prediction,
+        _key(),
+        _create_body(churned_prediction, action_type="email"),
+    ).json()["id"]
+    assert (
+        _patch_action(predict_client, churned_action, _key(), _patch_body()).status_code
+        == 200
+    )
+    with _service_db(migrated_db_url) as session:
+        _record_outcome(session, uuid.UUID(churned_prediction), actual_churn=True)
+    # A done action with an open window and no outcome: without_outcome.
+    open_prediction: str = _post_prediction(predict_client, _ext()).json()[
+        "prediction_id"
+    ]
+    open_action: str = _post_action(
+        predict_client,
+        open_prediction,
+        _key(),
+        _create_body(open_prediction, action_type="email"),
+    ).json()["id"]
+    assert (
+        _patch_action(predict_client, open_action, _key(), _patch_body()).status_code
+        == 200
+    )
+
+    after = predict_client.get(_REPORT_URL).json()
+    email_rows = [row for row in after["rows"] if row["action_type"] == "email"]
+    assert len(email_rows) == 1  # one row per action type, created here only
+    row = email_rows[0]
+    assert row["done_actions"] == 2
+    assert row["churned"] == 1
+    assert row["without_outcome"] == 1
+    assert row["not_churned"] == 0
+    assert row["censored"] == 0
+    assert row["done_actions"] == (
+        row["churned"] + row["not_churned"] + row["censored"] + row["without_outcome"]
+    )
+    assert (
+        after["actions_by_status"]["planned"]
+        == before["actions_by_status"].get("planned", 0) + 1
+    )
+    assert (
+        after["actions_by_status"]["done"]
+        == before["actions_by_status"].get("done", 0) + 2
+    )
+    assert (
+        after["actions_by_decision"]["direct"]
+        == before["actions_by_decision"].get("direct", 0) + 3
+    )
+    # Cross-invariant over the WHOLE report: executed rows never disagree
+    # with the status context (same done population, same origin).
+    assert (
+        sum(item["done_actions"] for item in after["rows"])
+        == after["actions_by_status"]["done"]
+    )
+
+
+def test_not_churned_and_censored_buckets_partition_the_null_rest(
+    predict_client: TestClient, migrated_db_url: str
+) -> None:
+    """A mature negative reads as not_churned and a censored observation
+    (censored_at present, no outcome) reads as censored — the NULL rest
+    of the outcomes splits on the censoring marker (issue #19)."""
+    before = predict_client.get(_REPORT_URL).json()
+    # not_churned: a mature window seeded through the service, then the
+    # negative recorded by the outcome service (the HTTP path would
+    # refuse it: the API-stamped window is still open).
+    with _service_db(migrated_db_url) as session:
+        negative_prediction = str(_seed_prediction(session, _ext()).id)
+    negative_action: str = _post_action(
+        predict_client,
+        negative_prediction,
+        _key(),
+        _create_body(negative_prediction, action_type="offer_discount"),
+    ).json()["id"]
+    assert (
+        _patch_action(
+            predict_client, negative_action, _key(), _patch_body()
+        ).status_code
+        == 200
+    )
+    with _service_db(migrated_db_url) as session:
+        _record_outcome(session, uuid.UUID(negative_prediction), actual_churn=False)
+    # censored: the formal absence marker, no outcome at all.
+    with _service_db(migrated_db_url) as session:
+        censored_prediction = _seed_prediction(session, _ext())
+        _censor(session, censored_prediction)
+        censored_prediction_id = str(censored_prediction.id)
+    censored_action: str = _post_action(
+        predict_client,
+        censored_prediction_id,
+        _key(),
+        _create_body(censored_prediction_id, action_type="plan_change"),
+    ).json()["id"]
+    assert (
+        _patch_action(
+            predict_client, censored_action, _key(), _patch_body()
+        ).status_code
+        == 200
+    )
+
+    after = predict_client.get(_REPORT_URL).json()
+    offer_rows = [
+        row for row in after["rows"] if row["action_type"] == "offer_discount"
+    ]
+    assert len(offer_rows) == 1
+    offer_row = offer_rows[0]
+    assert offer_row["done_actions"] == 1
+    assert offer_row["not_churned"] == 1
+    assert offer_row["churned"] == 0
+    assert offer_row["censored"] == 0
+    assert offer_row["without_outcome"] == 0
+    plan_rows = [row for row in after["rows"] if row["action_type"] == "plan_change"]
+    assert len(plan_rows) == 1
+    plan_row = plan_rows[0]
+    assert plan_row["done_actions"] == 1
+    assert plan_row["censored"] == 1
+    assert plan_row["churned"] == 0
+    assert plan_row["not_churned"] == 0
+    assert plan_row["without_outcome"] == 0
+    for bucketed in (offer_row, plan_row):
+        assert bucketed["done_actions"] == (
+            bucketed["churned"]
+            + bucketed["not_churned"]
+            + bucketed["censored"]
+            + bucketed["without_outcome"]
+        )
+    assert (
+        after["actions_by_status"]["done"]
+        == before["actions_by_status"].get("done", 0) + 2
+    )
+    assert (
+        after["actions_by_decision"]["direct"]
+        == before["actions_by_decision"].get("direct", 0) + 2
+    )
+
+
+def test_rows_group_by_action_type(
+    predict_client: TestClient, migrated_db_url: str
+) -> None:
+    """Two executed action types land as two separate rows — the
+    aggregation is per action type, never a single merged bucket (the
+    GROUP BY killer, issue #19)."""
+    before = predict_client.get(_REPORT_URL).json()
+    call_prediction: str = _post_prediction(predict_client, _ext()).json()[
+        "prediction_id"
+    ]
+    call_action: str = _post_action(
+        predict_client, call_prediction, _key(), _create_body(call_prediction)
+    ).json()["id"]
+    assert (
+        _patch_action(predict_client, call_action, _key(), _patch_body()).status_code
+        == 200
+    )
+    email_prediction: str = _post_prediction(predict_client, _ext()).json()[
+        "prediction_id"
+    ]
+    email_action: str = _post_action(
+        predict_client,
+        email_prediction,
+        _key(),
+        _create_body(email_prediction, action_type="email"),
+    ).json()["id"]
+    assert (
+        _patch_action(predict_client, email_action, _key(), _patch_body()).status_code
+        == 200
+    )
+
+    after = predict_client.get(_REPORT_URL).json()
+    types = [row["action_type"] for row in after["rows"]]
+    assert len(types) == len(set(types))  # exactly one row per action type
+    assert {"call", "email"} <= set(types)
+    before_counts = {row["action_type"]: row["done_actions"] for row in before["rows"]}
+    after_counts = {row["action_type"]: row["done_actions"] for row in after["rows"]}
+    # Each fresh action joins its OWN type's row — the counts moved one by
+    # one, never merged into a single bucket.
+    assert after_counts["call"] == before_counts.get("call", 0) + 1
+    assert after_counts["email"] == before_counts.get("email", 0) + 1
+    assert (
+        sum(row["done_actions"] for row in after["rows"])
+        == after["actions_by_status"]["done"]
+    )
+
+
+def test_default_origin_is_prospective_and_other_origins_stay_out(
+    predict_client: TestClient, migrated_db_url: str
+) -> None:
+    """The server default is prospective (like the prediction listing): an
+    executed action over a historical_test prediction never leaks into
+    the default report and appears only under the explicit origin."""
+    default_before = predict_client.get(_REPORT_URL).json()
+    with _service_db(migrated_db_url) as session:
+        historical_prediction = str(
+            _seed_prediction(session, _ext(), origin=DataOrigin.HISTORICAL_TEST).id
+        )
+    historical_action: str = _post_action(
+        predict_client,
+        historical_prediction,
+        _key(),
+        _create_body(historical_prediction, action_type="call"),
+    ).json()["id"]
+    assert (
+        _patch_action(
+            predict_client, historical_action, _key(), _patch_body()
+        ).status_code
+        == 200
+    )
+
+    default_after = predict_client.get(_REPORT_URL).json()
+    assert default_after == default_before  # the historical action leaks nowhere
+    explicit = predict_client.get(
+        _REPORT_URL, params={"data_origin": "historical_test"}
+    )
+    assert explicit.status_code == 200
+    body = explicit.json()
+    assert body["data_origin"] == "historical_test"
+    # The historical population of the module is exactly this test's row.
+    assert [row["action_type"] for row in body["rows"]] == ["call"]
+    row = body["rows"][0]
+    assert row["done_actions"] == 1
+    assert row["without_outcome"] == 1  # no outcome recorded for it
+    assert row["churned"] == 0
+    assert row["not_churned"] == 0
+    assert row["censored"] == 0
+    # Enum-key serialization is locked here: plain values, never class
+    # names ("done", not "ActionStatus.DONE").
+    assert body["actions_by_status"] == {"done": 1}
+    assert body["actions_by_decision"] == {"direct": 1}
+    assert (
+        sum(item["done_actions"] for item in body["rows"])
+        == body["actions_by_status"]["done"]
+    )
+
+
+def test_selection_context_reports_decisions_without_actions(
+    predict_client: TestClient,
+) -> None:
+    """C4: rejected and manual_review decisions — which carry no action
+    and no outcome — still count in actions_by_decision: the selection
+    context reports how the whole population was decided (issue #19)."""
+    before = predict_client.get(_REPORT_URL).json()
+    rejected_prediction: str = _post_prediction(predict_client, _ext()).json()[
+        "prediction_id"
+    ]
+    rejected = predict_client.post(
+        "/api/v1/actions",
+        json={
+            "prediction_id": rejected_prediction,
+            "decision": "rejected",
+            "decision_reason": "outside the contact budget",
+            "created_by": "analyst-a",
+        },
+        headers={"Idempotency-Key": _key()},
+    )
+    assert rejected.status_code == 201
+    review_prediction: str = _post_prediction(predict_client, _ext()).json()[
+        "prediction_id"
+    ]
+    review = predict_client.post(
+        "/api/v1/actions",
+        json={
+            "prediction_id": review_prediction,
+            "decision": "manual_review",
+            "created_by": "analyst-a",
+        },
+        headers={"Idempotency-Key": _key()},
+    )
+    assert review.status_code == 201
+
+    after = predict_client.get(_REPORT_URL).json()
+    assert (
+        after["actions_by_decision"]["rejected"]
+        == before["actions_by_decision"].get("rejected", 0) + 1
+    )
+    assert (
+        after["actions_by_decision"]["manual_review"]
+        == before["actions_by_decision"].get("manual_review", 0) + 1
+    )
+    assert after["rows"] == before["rows"]  # neither decision creates an action
+    assert after["actions_by_status"] == before["actions_by_status"]
+
+
+def test_report_shape_carries_no_effect_claim(predict_client: TestClient) -> None:
+    """C5: the response shape is frozen — the six top-level keys, the six
+    row keys of raw counts and the four note fields — with no effect,
+    ROI or incremental field to fill, and the non-causal note always
+    present and non-empty (ADR-0011)."""
+    body = predict_client.get(_REPORT_URL).json()
+    assert set(body) == {
+        "report_name",
+        "data_origin",
+        "rows",
+        "actions_by_status",
+        "actions_by_decision",
+        "notes",
+    }
+    for row in body["rows"]:
+        assert set(row) == {
+            "action_type",
+            "done_actions",
+            "churned",
+            "not_churned",
+            "censored",
+            "without_outcome",
+        }
+    assert set(body["notes"]) == {
+        "selection_note",
+        "maturity_note",
+        "uncertainty_note",
+        "non_causal_note",
+    }
+    assert body["notes"]["non_causal_note"].strip() != ""
+    assert "ADR-0011" in body["notes"]["non_causal_note"]
+    effect_tokens = ("roi", "effect", "incremental", "uplift", "efficacy")
+    keys = (
+        [key for key in body]
+        + [key for row in body["rows"] for key in row]
+        + list(body["notes"])
+    )
+    assert not any(token in key for key in keys for token in effect_tokens)
+
+
+def test_openapi_declares_the_report_route(predict_client: TestClient) -> None:
+    """The report path is declared in the contract with exactly the common
+    error responses — no 404 (an empty population is a 200 report) and no
+    503 (no route needs the model) — and without the Idempotency-Key the
+    write routes require (read-only aggregation, issue #19)."""
+    spec = predict_client.get("/api/openapi.json").json()
+    report = spec["paths"]["/api/v1/actions/outcomes-report"]["get"]
+    assert set(report["responses"]) == {"200", "422", "500"}
+    report_ref: str = report["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ]["$ref"]
+    assert report_ref.endswith("RetentionActionOutcomesReport")
+    assert report["tags"] == ["actions"]
+    query_params = {
+        parameter["name"]
+        for parameter in report["parameters"]
+        if parameter["in"] == "query"
+    }
+    assert query_params == {"data_origin"}
+    origin_param = next(
+        parameter
+        for parameter in report["parameters"]
+        if parameter["name"] == "data_origin"
+    )
+    assert origin_param["required"] is False
+    assert origin_param["schema"]["default"] == "prospective"
+    required_headers = [
+        parameter
+        for parameter in report["parameters"]
+        if parameter["in"] == "header" and parameter["required"]
+    ]
+    assert required_headers == []  # read-only: no Idempotency-Key

@@ -55,6 +55,7 @@ from app.core.config import get_settings
 from app.db import session as db_session
 from app.db.constraints import violated_constraint
 from app.models import (
+    Customer,
     CustomerImport,
     CustomerService,
     DataOrigin,
@@ -678,6 +679,58 @@ def _complete_row(
         session.commit()
 
 
+def _dry_run_report(
+    validation: _Validation, *, file_sha256: str, author: str
+) -> ImportReport:
+    """The dry-run answer: the same counts against the current state (D18).
+
+    Zero writes — not even a registry row: identities and snapshots are
+    only READ. A would-be customer counts as ``inserted`` (its snapshot
+    would be written), a present identity without a current snapshot or
+    with a divergent one as ``updated``, an identical snapshot as
+    ``unchanged``. ``import_id`` and ``status`` stay ``None`` — nothing
+    was persisted — and the same deterministic report bound applies to
+    the response, so a dry run is repeatable.
+    """
+    inserted = updated = unchanged = 0
+    with db_session.SessionLocal() as session:
+        for line in validation.valid:
+            customer_id: uuid.UUID | None = session.scalar(
+                select(Customer.id).where(
+                    Customer.customer_id_ext == line.customer_id_ext
+                )
+            )
+            if customer_id is None:
+                inserted += 1
+                continue
+            current: CustomerService | None = session.scalar(
+                select(CustomerService).where(
+                    CustomerService.customer_id == customer_id,
+                    CustomerService.data_origin == DataOrigin.DEMO_IMPORT,
+                    CustomerService.service_type == FEATURE_SNAPSHOT_SERVICE_TYPE,
+                    CustomerService.valid_to.is_(None),
+                )
+            )
+            if current is not None and current.attributes == line.attributes:
+                unchanged += 1
+            else:
+                updated += 1
+    now = datetime.now(UTC)
+    report = _build_report(
+        validation,
+        file_sha256=file_sha256,
+        author=author,
+        inserted=inserted,
+        updated=updated,
+        unchanged=unchanged,
+        dry_run=True,
+        import_id=None,
+        started_at=now,
+        completed_at=now,
+    )
+    return ImportReport.model_validate(_bounded_report_dict(report))
+
+
 def _run(
     key: str,
     *,
@@ -733,6 +786,7 @@ def import_customers_csv(
     *,
     idempotency_key: str,
     author: str,
+    dry_run: bool = False,
 ) -> ImportReport:
     """Import customers from one raw CSV upload, idempotently (issue #22).
 
@@ -755,11 +809,18 @@ def import_customers_csv(
     run replays its persisted report without reprocessing, and a crashed
     ``running`` row resumes. The author is normalized (trimmed) here; the
     length cap is the HTTP contract of the follow-up route.
+
+    ``dry_run`` answers what the import WOULD do against the current
+    state with zero writes — not even a registry row (D18) — so it is
+    repeatable and deterministic; it takes no guard and no registry
+    lookup because it is a read-only evaluation, never a writing path.
     """
     key = _require_key(idempotency_key)
     author = _require_author(author)
     file_sha256 = hashlib.sha256(raw_bytes).hexdigest()
     validation = _validate(raw_bytes)
+    if dry_run:
+        return _dry_run_report(validation, file_sha256=file_sha256, author=author)
     with _inflight_guard(key):
         existing = _find_row(key)
         if existing is not None:

@@ -506,15 +506,40 @@ def test_oversized_file_refused_over_content_length(
     assert _registry_count(migrated_db_url, universe.marker) == 0
 
 
+def test_edge_413_is_attributable_in_the_access_log(
+    predict_client: TestClient, universe: _Universe, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The edge-aborted 413 is attributable: layer 1 answers BEFORE the
+    router runs, so FastAPI never stamps ``scope["route"]`` and the
+    access log would label the line ``<unmatched>`` — the middleware
+    stamps the import path (a fixed route with no path params, so the
+    raw path IS its template; mutant: the stamp removed → the label
+    reverts)."""
+    oversized = b"x" * (MAX_BYTES_DEFAULT + 1)
+    with caplog.at_level(logging.INFO):
+        resp = _upload(predict_client, oversized, universe.key())
+    assert resp.status_code == 413
+    (record,) = _access_records(caplog)
+    line = json.loads(JsonFormatter().format(record))
+    assert line["route"] == IMPORT_PATH
+    assert line["status"] == 413
+
+
 def test_oversized_envelope_aborts_without_content_length(
-    predict_client: TestClient, universe: _Universe, migrated_db_url: str
+    predict_client: TestClient,
+    universe: _Universe,
+    migrated_db_url: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A chunked upload (no ``Content-Length``) over the cap is 413 — the
     streamed count aborts at the first chunk that exceeds it, BEFORE the
     form parse. The envelope carries a VALID small file plus oversized
     junk fields: without the pre-read cap this request would parse,
     import and WRITE rows (the engine cap never sees them — the file is
-    small), so this test kills the cap-removal mutants end to end."""
+    small), so this test kills the cap-removal mutants end to end. The
+    abort unwinds through the form parse, AFTER the router matched, so
+    the access log line carries the real route label (layer 2 needs no
+    stamp — pinning it guards the stamp invariant of layer 1)."""
     boundary = "pf-boundary-123"
 
     def envelope() -> Iterator[bytes]:
@@ -536,17 +561,22 @@ def test_oversized_envelope_aborts_without_content_length(
         yield b"\r\n"
         yield f"--{boundary}--\r\n".encode()
 
-    resp = predict_client.post(
-        IMPORT_URL,
-        content=envelope(),
-        headers={
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
-            "Idempotency-Key": universe.key(),
-        },
-    )
+    with caplog.at_level(logging.INFO):
+        resp = predict_client.post(
+            IMPORT_URL,
+            content=envelope(),
+            headers={
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "Idempotency-Key": universe.key(),
+            },
+        )
     assert resp.status_code == 413
     assert _error_code(resp) == "payload_too_large"
     assert _registry_count(migrated_db_url, universe.marker) == 0
+    (record,) = _access_records(caplog)
+    line = json.loads(JsonFormatter().format(record))
+    assert line["route"] == IMPORT_PATH
+    assert line["status"] == 413
     assert _snapshot_count(migrated_db_url, universe.marker) == 0
 
 

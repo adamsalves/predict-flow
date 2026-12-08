@@ -119,6 +119,14 @@ class ImportBodyLimitMiddleware:
         await self.app(scope, limited_receive, send)
 
     async def _too_large(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # The edge answers BEFORE the router runs, so FastAPI never stamps
+        # ``scope["route"]`` and the access log would label this line
+        # ``<unmatched>``. The import route is fixed and has no path
+        # parameters, so the raw path IS its low-cardinality template;
+        # stamping the path keeps the line attributable (the access log
+        # masks from the raw path — a future path param would need the
+        # real route object instead).
+        scope["route"] = IMPORT_PATH
         limit = get_settings().IMPORT_MAX_BYTES
         error = ImportPayloadTooLargeError(
             f"the upload exceeds the {limit}-byte import cap"

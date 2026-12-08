@@ -476,17 +476,38 @@ def _bounded_report_dict(report: ImportReport) -> dict[str, JsonValue]:
     ``errors_total`` remain). Validating the bounded dict back into the
     DTO is the round trip a replay performs, so a fresh run's answer is
     byte-identical to its retry by construction.
+
+    The kept prefix is found by bissection: the estimate is strictly
+    monotone in the number of kept entries, so each probe re-serializes
+    the whole payload only O(log n) times. A linear pop loop re-serialized
+    per dropped entry — O(n²) on the ~10 000-entry worst case the row cap
+    permits, measured at ~4 minutes of CPU before the fix (review of
+    PR 2, IMPORTANTE 1).
     """
     bounded: dict[str, JsonValue] = report.model_dump(mode="json")
-    truncated = 0
-    while (
-        _estimate_payload_bytes(bounded) > _REPORT_JSONB_LIMIT
-        and isinstance(bounded["errors"], list)
-        and bounded["errors"]
-    ):
-        bounded["errors"].pop()
-        truncated += 1
-    bounded["errors_truncated"] = truncated
+    errors = bounded.get("errors")
+    if not isinstance(errors, list):
+        bounded["errors_truncated"] = 0
+        return bounded
+    total = len(errors)
+
+    def _fits(kept: int) -> bool:
+        bounded["errors"] = errors[:kept]
+        return _estimate_payload_bytes(bounded) <= _REPORT_JSONB_LIMIT
+
+    if _fits(total):
+        kept = total
+    else:
+        low, high = 0, total - 1
+        while low < high:
+            probe = (low + high + 1) // 2
+            if _fits(probe):
+                low = probe
+            else:
+                high = probe - 1
+        kept = low
+    bounded["errors"] = errors[:kept]
+    bounded["errors_truncated"] = total - kept
     return bounded
 
 

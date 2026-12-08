@@ -947,21 +947,30 @@ def test_chunk_size_setting_controls_chunk_transactions(
 def test_pathological_report_is_bounded_and_deterministic(
     universe: _Universe, import_env: sessionmaker[Session]
 ) -> None:
-    """Many invalid lines with long ids: the persisted JSONB and the
-    response carry the SAME truncated content — first errors in file
-    order, ``errors_truncated`` counting the dropped tail, counts intact,
-    and the replay is byte-identical (issue #22, D23)."""
+    """The worst case the caps permit — 9 999 rows (one below
+    ``IMPORT_MAX_ROWS``, all invalid, three bad fields each so every
+    error entry is heavy): the persisted JSONB and the response carry the
+    SAME truncated content — first errors in file order,
+    ``errors_truncated`` counting the dropped tail, counts intact, and
+    the replay is byte-identical (issue #22, D23; bissection keeps this
+    case off the O(n²) truncation the review measured at ~4 min)."""
     rows = [
-        _row(f"C-{'x' * 400}-{index:03d}", gender="Nonsense") for index in range(150)
+        _row(
+            f"C-{index:05d}",
+            gender="Nonsense",
+            Partner="Nonsense",
+            Dependents="Nonsense",
+        )
+        for index in range(9_999)
     ]
     raw = _file(rows)
     key = universe.key()
     report = import_customers_csv(raw, idempotency_key=key, author="a")
-    assert report.counts.total == 150
-    assert report.counts.invalid == 150
-    assert report.errors_total == 150
-    assert 0 < len(report.errors) < 150
-    assert report.errors_truncated == 150 - len(report.errors)
+    assert report.counts.total == 9_999
+    assert report.counts.invalid == 9_999
+    assert report.errors_total == 9_999
+    assert 0 < len(report.errors) < 9_999
+    assert report.errors_truncated == 9_999 - len(report.errors)
     assert [error.line for error in report.errors] == list(
         range(1, len(report.errors) + 1)
     )

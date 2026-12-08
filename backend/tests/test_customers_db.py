@@ -45,6 +45,26 @@ def test_register_customer_is_get_or_create(db_session: Session) -> None:
     assert first.customer_id_ext == "C-42"
 
 
+def test_register_customer_found_path_does_not_commit(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wrapper keeps the original transaction boundary: only the
+    creation path commits, the found path returns inside the caller's
+    transaction (the original early-returned before its trailing
+    commit). A spy pins it so a future "simplification" of the wrapper
+    cannot silently end the caller's transaction (review of PR 2,
+    SUGESTÃO 1; lesson #48: assert on commits, not session state)."""
+    register_customer(db_session, "C-FOUND")  # creates and commits (savepoint)
+    commits: list[Session] = []
+
+    def _record_commit(self: Session) -> None:
+        commits.append(self)
+
+    monkeypatch.setattr(Session, "commit", _record_commit)
+    register_customer(db_session, "C-FOUND")  # found path
+    assert commits == []
+
+
 def test_service_cardinality_is_explicit(db_session: Session) -> None:
     customer = _customer(db_session)
     for service_type in ("phone", "internet"):

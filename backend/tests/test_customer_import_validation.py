@@ -24,9 +24,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.models import DataOrigin, ImportStatus
 from app.schemas.features import FEATURE_NAMES, FEATURES
 from app.schemas.import_report import ImportCounts, ImportLineError, ImportReport
@@ -226,6 +227,24 @@ def test_row_cap_refused(monkeypatch: pytest.MonkeyPatch) -> None:
         ]
         with pytest.raises(ImportTooManyRowsError):
             _validate(_file(rows))
+
+
+def test_import_settings_reject_non_positive_values() -> None:
+    """``IMPORT_CHUNK_SIZE``/``IMPORT_MAX_ROWS``/``IMPORT_MAX_BYTES`` keep
+    the ``ge=1`` floor: zero and negative values are settings errors at
+    the source, never silent runtime misbehavior (issue #22, D24;
+    precedent: ``WORKLIST_CAPACITY``)."""
+    settings = Settings()
+    assert settings.IMPORT_CHUNK_SIZE == 200
+    assert settings.IMPORT_MAX_ROWS == 10_000
+    assert settings.IMPORT_MAX_BYTES == 2_097_152
+    for invalid in (0, -5):
+        with pytest.raises(ValidationError):
+            Settings(IMPORT_CHUNK_SIZE=invalid)
+        with pytest.raises(ValidationError):
+            Settings(IMPORT_MAX_ROWS=invalid)
+        with pytest.raises(ValidationError):
+            Settings(IMPORT_MAX_BYTES=invalid)
 
 
 def test_header_normalization_case_padding_and_bom() -> None:

@@ -43,6 +43,7 @@ import json
 import math
 import threading
 import uuid
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -288,14 +289,19 @@ def _canonical_header(header: list[str]) -> list[str]:
     Normalization is ``strip + casefold`` on every token (the file was
     already decoded ``utf-8-sig``), so case and padding vary freely.
     Unknown columns are structural refusals — they would silently drop
-    data — and so is a missing required column (the identity or one of
-    the 19 contract features); ``Churn`` alone is optional.
+    data — and so are duplicated columns (the last occurrence would
+    silently win, same silent-drop hazard) and a missing required column
+    (the identity or one of the 19 contract features); ``Churn`` alone is
+    optional.
     """
     normalized = [token.strip().casefold() for token in header]
     unknown = sorted({token for token in normalized if token not in _HEADER_ALIASES})
     if unknown:
         raise ImportInvalidFileError(f"unknown column(s): {', '.join(unknown)}")
     canonical = [_HEADER_ALIASES[token] for token in normalized]
+    duplicated = sorted(name for name, count in Counter(canonical).items() if count > 1)
+    if duplicated:
+        raise ImportInvalidFileError(f"duplicated column(s): {', '.join(duplicated)}")
     missing = sorted(_REQUIRED_COLUMNS - set(canonical))
     if missing:
         raise ImportInvalidFileError(

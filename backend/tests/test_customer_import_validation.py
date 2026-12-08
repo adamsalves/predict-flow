@@ -186,6 +186,23 @@ def test_unknown_column_refused() -> None:
         _validate("\n".join(lines).encode("utf-8"))
 
 
+def test_duplicated_column_refused() -> None:
+    """A column appearing twice is a structural refusal: the last
+    occurrence would silently win and drop the first column's data — the
+    same silent-drop hazard as an unknown column (review of PR 2,
+    SUGESTÃO 3). Applies to optional columns too: a lone ``Churn`` is
+    accepted (D15), but a second one is not."""
+    gender_cell = _row()[HEADER.index("gender")]
+    cases = (
+        ("gender", [*HEADER, "gender"], _row() + [gender_cell]),
+        ("Churn", [*HEADER, "Churn", "Churn"], _row() + ["No", "No"]),
+    )
+    for repeated, header, row in cases:
+        lines = [",".join(header), ",".join(row)]
+        with pytest.raises(ImportInvalidFileError, match=f"duplicated.*{repeated}"):
+            _validate("\n".join(lines).encode("utf-8"))
+
+
 def test_missing_required_column_refused() -> None:
     """A header without the identity or one of the 19 features is
     structural — the file cannot produce contract rows (D19)."""

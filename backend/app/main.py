@@ -6,9 +6,14 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.body_limit import (
+    ImportBodyLimitMiddleware,
+    register_body_limit,
+)
 from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.v1.actions import router as actions_router
+from app.api.v1.customers import router as customers_router
 from app.api.v1.health import router as health_router
 from app.api.v1.model import router as model_router
 from app.api.v1.predictions import router as predictions_router
@@ -60,11 +65,21 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# The import body cap runs INSIDE the request-context middleware, so an
+# aborted upload still gets its request id and an access log line — and
+# OUTSIDE the exception middleware it cannot reach, which is why its
+# Content-Length layer answers the envelope itself (app.api.body_limit).
+app.add_middleware(ImportBodyLimitMiddleware)
 # Added last, runs first: every response — including CORS rejections and
 # error envelopes — carries the request id and an access log line.
 app.add_middleware(RequestContextMiddleware)
 register_error_handlers(app)
+# The cap sentinel raised while the multipart parser is still reading
+# maps to the import cap's own envelope contract (same code the engine
+# raises for direct callers).
+register_body_limit(app)
 app.include_router(health_router, prefix="/api/v1")
 app.include_router(model_router, prefix="/api/v1")
 app.include_router(predictions_router, prefix="/api/v1")
 app.include_router(actions_router, prefix="/api/v1")
+app.include_router(customers_router, prefix="/api/v1")

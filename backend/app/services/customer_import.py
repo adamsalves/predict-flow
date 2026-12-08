@@ -814,8 +814,15 @@ def import_customers_csv(
     idempotency_key: str,
     author: str,
     dry_run: bool = False,
-) -> ImportReport:
+) -> tuple[ImportReport, bool]:
     """Import customers from one raw CSV upload, idempotently (issue #22).
+
+    Returns ``(report, created)`` — the same tuple contract ``predict``
+    uses (the route turns ``created`` into 201 vs 200): ``True`` when the
+    call started or advanced the writing path (a fresh run or the resume
+    that completes a crashed one), ``False`` for a dry run (read-only
+    evaluation, never a write) and for a byte-identical replay of a
+    completed import.
 
     The file IS the payload (D4): the engine binds the client key to the
     SHA-256 of these bytes. Validation runs whole before any write (D3) —
@@ -847,7 +854,10 @@ def import_customers_csv(
     file_sha256 = hashlib.sha256(raw_bytes).hexdigest()
     validation = _validate(raw_bytes)
     if dry_run:
-        return _dry_run_report(validation, file_sha256=file_sha256, author=author)
+        return (
+            _dry_run_report(validation, file_sha256=file_sha256, author=author),
+            False,
+        )
     with _inflight_guard(key):
         existing = _find_row(key)
         if existing is not None:
@@ -856,11 +866,14 @@ def import_customers_csv(
                     f"idempotency key {key!r} was already used with a different file"
                 )
             if existing.status is ImportStatus.COMPLETED:
-                return ImportReport.model_validate(existing.report)
-        return _run(
-            key,
-            author=author,
-            file_sha256=file_sha256,
-            validation=validation,
-            existing=existing,
+                return ImportReport.model_validate(existing.report), False
+        return (
+            _run(
+                key,
+                author=author,
+                file_sha256=file_sha256,
+                validation=validation,
+                existing=existing,
+            ),
+            True,
         )

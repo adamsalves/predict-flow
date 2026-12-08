@@ -343,9 +343,10 @@ def test_fresh_import_counts_writes_and_persists_the_report(
     exts = universe.exts(2)
     raw = _file([_row(exts[0]), _row(exts[1])])
     key = universe.key()
-    report = import_customers_csv(
+    report, created = import_customers_csv(
         raw, idempotency_key=f" {key} ", author="  analyst-a "
     )
+    assert created is True  # a fresh run starts the writing path
     assert report.dry_run is False
     assert report.status is ImportStatus.COMPLETED
     assert report.import_id is not None
@@ -401,10 +402,11 @@ def test_dry_run_writes_nothing_at_all(
         raise AssertionError("a dry run must never commit")
 
     monkeypatch.setattr(Session, "commit", forbidden_commit)
-    report = import_customers_csv(
+    report, created = import_customers_csv(
         raw, idempotency_key=key, author="analyst", dry_run=True
     )
     monkeypatch.undo()
+    assert created is False  # a dry run is never a writing path
 
     assert report.dry_run is True
     assert report.import_id is None
@@ -428,12 +430,12 @@ def test_dry_run_counts_reflect_the_current_state(
     ext = universe.ext()
     raw = _file([_row(ext)])
     import_customers_csv(raw, idempotency_key=universe.key(), author="a")
-    same = import_customers_csv(
+    same, _created = import_customers_csv(
         raw, idempotency_key=universe.key(), author="a", dry_run=True
     )
     assert same.counts.unchanged == 1
     assert same.counts.updated == 0
-    divergent = import_customers_csv(
+    divergent, _created = import_customers_csv(
         _file([_row(ext, MonthlyCharges="999.5")]),
         idempotency_key=universe.key(),
         author="a",
@@ -452,7 +454,9 @@ def test_invalid_line_writes_nothing_but_reports(
     (issue #22, D3/D19 — client + snapshot in the same transaction)."""
     good, bad = universe.exts(2)
     raw = _file([_row(good), _row(bad, gender="Nonsense")])
-    report = import_customers_csv(raw, idempotency_key=universe.key(), author="a")
+    report, _created = import_customers_csv(
+        raw, idempotency_key=universe.key(), author="a"
+    )
     assert report.counts.total == 2
     assert report.counts.inserted == 1
     assert report.counts.invalid == 1
@@ -476,8 +480,10 @@ def test_replay_answers_the_persisted_report_byte_identically(
     ext = universe.ext()
     raw = _file([_row(ext)])
     key = universe.key()
-    first = import_customers_csv(raw, idempotency_key=key, author="a")
-    second = import_customers_csv(raw, idempotency_key=key, author="a")
+    first, first_created = import_customers_csv(raw, idempotency_key=key, author="a")
+    second, second_created = import_customers_csv(raw, idempotency_key=key, author="a")
+    assert first_created is True  # the first call created the import
+    assert second_created is False  # the retry replays: no new write
     assert second == first  # includes started_at/completed_at from the JSONB
     assert _registry_count(import_env, universe.marker) == 1
     assert _snapshot_count(import_env, universe.marker) == 1
@@ -491,7 +497,9 @@ def test_same_key_divergent_file_conflicts(
     the file IS the payload, and the first import's state stays final."""
     ext = universe.ext()
     key = universe.key()
-    first = import_customers_csv(_file([_row(ext)]), idempotency_key=key, author="a")
+    first, _created = import_customers_csv(
+        _file([_row(ext)]), idempotency_key=key, author="a"
+    )
     with pytest.raises(IdempotencyConflictError):
         import_customers_csv(
             _file([_row(ext, MonthlyCharges="1.0")]),
@@ -512,8 +520,12 @@ def test_reimport_same_file_new_key_all_unchanged(
     D2/D21) — no new customers, no new snapshots, a second registry row."""
     ext = universe.ext()
     raw = _file([_row(ext)])
-    first = import_customers_csv(raw, idempotency_key=universe.key(), author="a")
-    second = import_customers_csv(raw, idempotency_key=universe.key(), author="a")
+    first, _created = import_customers_csv(
+        raw, idempotency_key=universe.key(), author="a"
+    )
+    second, _created = import_customers_csv(
+        raw, idempotency_key=universe.key(), author="a"
+    )
     assert second.counts.unchanged == 1
     assert second.counts.inserted == 0
     assert second.import_id is not None
@@ -531,7 +543,7 @@ def test_divergent_attributes_update_with_history(
     value (issue #22, D2/D20)."""
     ext = universe.ext()
     import_customers_csv(_file([_row(ext)]), idempotency_key=universe.key(), author="a")
-    second = import_customers_csv(
+    second, _created = import_customers_csv(
         _file([_row(ext, MonthlyCharges="999.5")]),
         idempotency_key=universe.key(),
         author="a",
@@ -604,7 +616,8 @@ def test_chunk_crash_keeps_previous_chunks_final_and_resume_converges(
             assert snapshots[0].valid_to is None
         assert _prediction_count(import_env, exts[0]) == 1  # untouched by the crash
 
-        report = import_customers_csv(raw, idempotency_key=key, author="a")
+        report, created = import_customers_csv(raw, idempotency_key=key, author="a")
+        assert created is True  # the retry completes the crashed operation
         assert report.status is ImportStatus.COMPLETED
         assert report.import_id == row.id
         assert report.started_at == crashed_started_at  # the first attempt's start
@@ -643,7 +656,7 @@ def test_import_leaves_other_origins_and_predictions_untouched(
             attributes=_canonical_attributes(),
         )
 
-    report = import_customers_csv(
+    report, _created = import_customers_csv(
         _file([_row(ext)]), idempotency_key=universe.key(), author="a"
     )
     assert report.counts.updated == 1  # identity existed; import snapshot created
@@ -691,7 +704,7 @@ def test_blank_customer_id_is_required_without_identity(
     identity in the report entry (issue #22, D19): the line is rejected
     and nothing is written."""
     raw = _file([_row(" ")])
-    report = import_customers_csv(
+    report, _created = import_customers_csv(
         raw, idempotency_key=universe.key(), author="a", dry_run=True
     )
     assert report.counts.total == 1
@@ -768,7 +781,7 @@ def test_chunk_rollback_discards_customer_and_snapshot_together(
     assert _customer_exts(import_env, universe.marker) == set()  # rolled back
     assert _snapshot_count(import_env, universe.marker) == 0
     assert _registry_count(import_env, universe.marker) == 1  # row stays running
-    report = import_customers_csv(raw, idempotency_key=key, author="a")
+    report, _created = import_customers_csv(raw, idempotency_key=key, author="a")
     assert report.counts.inserted == 1
     assert _snapshot_count(import_env, universe.marker) == 1
 
@@ -803,7 +816,7 @@ def test_same_key_in_flight_conflicts_and_releases(
         with pytest.raises(ConcurrencyConflictError):
             import_customers_csv(raw, idempotency_key=key, author="a")
         release.set()
-        report = running.result(timeout=10)
+        report, _created = running.result(timeout=10)
     assert report.status is ImportStatus.COMPLETED
     assert customer_import._INFLIGHT_KEYS == set()
 
@@ -841,15 +854,15 @@ def test_concurrent_first_writes_get_or_create_absorbs(
             pool.submit(import_customers_csv, raw, idempotency_key=key, author="a")
             for key in (key1, key2)
         ]
-        outcomes: list[ImportReport] = []
+        outcomes: list[tuple[ImportReport, bool]] = []
         for future in futures:
             outcomes.append(future.result(timeout=30))
     assert len(outcomes) == 2
-    inserted_counts = sorted(report.counts.inserted for report in outcomes)
-    unchanged_counts = sorted(report.counts.unchanged for report in outcomes)
+    inserted_counts = sorted(report.counts.inserted for report, _c in outcomes)
+    unchanged_counts = sorted(report.counts.unchanged for report, _c in outcomes)
     assert inserted_counts == [0, 1]  # exactly one run created the identity
     assert unchanged_counts == [0, 1]  # the other read it back
-    assert all(report.status is ImportStatus.COMPLETED for report in outcomes)
+    assert all(report.status is ImportStatus.COMPLETED for report, _c in outcomes)
     assert _customer_exts(import_env, universe.marker) == {ext}
     assert _snapshot_count(import_env, universe.marker) == 1
     assert _registry_count(import_env, universe.marker) == 2
@@ -895,7 +908,7 @@ def test_current_snapshot_race_conflicts_on_the_chunk(
             pool.submit(import_customers_csv, raw, idempotency_key=key, author="a")
             for key in (key1, key2)
         ]
-        reports: list[ImportReport] = []
+        reports: list[tuple[ImportReport, bool]] = []
         conflicts: list[ConcurrencyConflictError] = []
         for future in futures:
             try:
@@ -905,7 +918,7 @@ def test_current_snapshot_race_conflicts_on_the_chunk(
     assert len(reports) == 1
     assert len(conflicts) == 1
     assert _snapshot_count(import_env, universe.marker) == 1  # loser rolled back
-    winner_id = reports[0].import_id
+    winner_id = reports[0][0].import_id
     assert winner_id is not None
     with import_env() as session:
         winner_row: CustomerImport | None = session.scalar(
@@ -939,7 +952,9 @@ def test_chunk_size_setting_controls_chunk_transactions(
 
     monkeypatch.setattr(customer_import, "_process_chunk", counting_chunk)
     with _settings(IMPORT_CHUNK_SIZE=2):
-        report = import_customers_csv(raw, idempotency_key=universe.key(), author="a")
+        report, _created = import_customers_csv(
+            raw, idempotency_key=universe.key(), author="a"
+        )
     assert sizes == [2, 1]
     assert report.counts.inserted == 3
 
@@ -965,7 +980,7 @@ def test_pathological_report_is_bounded_and_deterministic(
     ]
     raw = _file(rows)
     key = universe.key()
-    report = import_customers_csv(raw, idempotency_key=key, author="a")
+    report, _created = import_customers_csv(raw, idempotency_key=key, author="a")
     assert report.counts.total == 9_999
     assert report.counts.invalid == 9_999
     assert report.errors_total == 9_999
@@ -978,9 +993,11 @@ def test_pathological_report_is_bounded_and_deterministic(
     row = _import_row(import_env, key)
     assert row is not None
     assert row.report == report.model_dump(mode="json")
-    replay = import_customers_csv(raw, idempotency_key=key, author="a")
+    replay, _created = import_customers_csv(raw, idempotency_key=key, author="a")
     assert replay == report  # byte-identical, timestamps included
-    fresh = import_customers_csv(raw, idempotency_key=universe.key(), author="a")
+    fresh, _created = import_customers_csv(
+        raw, idempotency_key=universe.key(), author="a"
+    )
     assert fresh.errors == report.errors
     assert fresh.counts == report.counts
     assert fresh.errors_truncated == report.errors_truncated
@@ -1007,7 +1024,9 @@ def test_full_telco_import(
     raw = ("\n".join([header, *renamed]) + "\n").encode("utf-8")
     key = universe.key()
     started = time.perf_counter()
-    report = import_customers_csv(raw, idempotency_key=key, author="load-test")
+    report, _created = import_customers_csv(
+        raw, idempotency_key=key, author="load-test"
+    )
     duration = time.perf_counter() - started
     assert report.file_sha256 == hashlib.sha256(raw).hexdigest()
     assert report.counts.total == 7043
@@ -1038,7 +1057,9 @@ def test_imported_snapshots_feed_the_scorer(
     duty, issue #22 D20) — and the published model scores it."""
     exts = universe.exts(3)
     raw = _file([_row(ext) for ext in exts])
-    report = import_customers_csv(raw, idempotency_key=universe.key(), author="a")
+    report, _created = import_customers_csv(
+        raw, idempotency_key=universe.key(), author="a"
+    )
     assert report.counts.inserted == 3
     loaded = load_active_model(model_path=published_models_dir, model_version="v1")
     preprocessor = _unwrap_pipeline(loaded.scorer).named_steps["preprocessor"]

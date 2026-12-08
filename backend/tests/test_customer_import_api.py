@@ -1,9 +1,9 @@
 """HTTP layer of the CSV import (issue #22, PR 3/3).
 
 Thin route over the idempotent engine: the multipart envelope is
-declared with ``Form``/``File``, the byte cap is a pre-read dependency,
-and everything else (validation, dedupe, replay, conflicts) lives in the
-service — these tests prove the WIRING the service suite cannot see:
+declared with ``Form``/``File``, the byte cap is a pre-read edge
+middleware, and everything else (validation, dedupe, replay, conflicts)
+lives in the service — these tests prove the WIRING the service suite cannot see:
 status codes (201 fresh / 200 replay or dry run / 400 / 409 / 413 /
 422), the OpenAPI multipart contract, the pre-read cap firing before any
 body parse, and the access log carrying no payload.
@@ -215,7 +215,7 @@ def _error_code(response: httpx.Response) -> str:
 @contextmanager
 def _small_cap(monkeypatch: pytest.MonkeyPatch, value: int) -> Iterator[None]:
     """Patch ``IMPORT_MAX_BYTES`` via env with the settings cache cleared
-    on both ends: the cap dependency re-reads ``get_settings`` per
+    on both ends: the cap middleware re-reads ``get_settings`` per
     request, so the next request sees the patched value — and the next
     test sees the default again."""
     monkeypatch.setenv("IMPORT_MAX_BYTES", str(value))
@@ -492,11 +492,17 @@ def test_oversized_file_refused_over_content_length(
 ) -> None:
     """A file over ``IMPORT_MAX_BYTES`` is 413 ``payload_too_large``
     through the route: the cap fires before the body is validated, so the
-    content never needs to be a valid CSV."""
+    content never needs to be a valid CSV. The edge answer must also
+    carry a REAL request id equal to the response header —
+    ``RequestContext`` wraps ``ImportBodyLimitMiddleware`` (the reverse
+    registration order would answer before any id exists: empty id, no
+    header)."""
     oversized = b"x" * (MAX_BYTES_DEFAULT + 1)
     resp = _upload(predict_client, oversized, universe.key())
     assert resp.status_code == 413
     assert _error_code(resp) == "payload_too_large"
+    error = resp.json()["error"]
+    assert error["request_id"] == resp.headers["x-request-id"] != ""
     assert _registry_count(migrated_db_url, universe.marker) == 0
 
 
@@ -550,7 +556,7 @@ def test_import_max_bytes_wiring_env_override(
     migrated_db_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``IMPORT_MAX_BYTES`` is wired env → settings → dependency (lesson
+    """``IMPORT_MAX_BYTES`` is wired env → settings → middleware (lesson
     #49.2): a body comfortably under the DEFAULT cap becomes 413 under a
     small override, without touching any other setting."""
     body = b"x" * 3000  # far below the default 2 MiB cap
@@ -561,13 +567,22 @@ def test_import_max_bytes_wiring_env_override(
     assert _registry_count(migrated_db_url, universe.marker) == 0
 
 
-def test_body_limit_content_length_short_circuits_without_reading() -> None:
-    """Layer 1 of the cap: a parseable ``Content-Length`` over the limit
-    answers the 413 envelope at the edge with ZERO body reads — the route
-    never runs (mutant: the CL check removed → the middleware would hand
-    the request to the app and both spies would move)."""
+def test_body_limit_content_length_edges_without_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Layer 1's edges decide with ZERO body reads: a parseable
+    ``Content-Length`` over the default cap answers the 413 envelope at
+    the edge, so does a CL over a SMALL override (the edge re-reads
+    ``get_settings`` per request), and a CL exactly AT the cap reaches
+    the app — the comparison is strictly greater, and the streamed count
+    re-decides on the real bytes (mutants: the CL check removed → the
+    middleware would hand the request to the app and the spies would
+    move; the limit hardcoded → the small-cap scenario would pass
+    through; ``>=`` instead of ``>`` → the exact-cap scenario would
+    abort at the edge)."""
     app_calls: list[str] = []
     receive_calls: list[str] = []
+    sent: list[Message] = []
 
     async def app(scope: Scope, receive: Receive, send: Send) -> None:
         app_calls.append("app")
@@ -576,24 +591,41 @@ def test_body_limit_content_length_short_circuits_without_reading() -> None:
         receive_calls.append("receive")
         return {"type": "http.request", "body": b"", "more_body": False}
 
-    sent: list[Message] = []
-
     async def send(message: Message) -> None:
         sent.append(message)
 
-    scope: Scope = {
-        "type": "http",
-        "method": "POST",
-        "path": IMPORT_PATH,
-        "headers": [(b"content-length", str(MAX_BYTES_DEFAULT + 1).encode())],
-        "query_string": b"",
-    }
-    asyncio.run(ImportBodyLimitMiddleware(app)(scope, receive, send))
+    def scope_with(cl: bytes) -> Scope:
+        return {
+            "type": "http",
+            "method": "POST",
+            "path": IMPORT_PATH,
+            "headers": [(b"content-length", cl)],
+            "query_string": b"",
+        }
+
+    def response_starts() -> list[Message]:
+        return [m for m in sent if m["type"] == "http.response.start"]
+
+    over_default = scope_with(str(MAX_BYTES_DEFAULT + 1).encode())
+    asyncio.run(ImportBodyLimitMiddleware(app)(over_default, receive, send))
     assert app_calls == []  # the route never ran
     assert receive_calls == []  # not a single body byte was read
-    assert sent[0]["status"] == 413
-    envelope = json.loads(sent[1]["body"])
-    assert envelope["error"]["code"] == "payload_too_large"
+    assert response_starts()[0]["status"] == 413
+    assert json.loads(sent[1]["body"])["error"]["code"] == "payload_too_large"
+
+    with _small_cap(monkeypatch, 8):
+        starts_before = len(response_starts())
+        over_small = scope_with(b"9")
+        asyncio.run(ImportBodyLimitMiddleware(app)(over_small, receive, send))
+        assert receive_calls == []  # the override is read, never hardcoded
+        assert len(response_starts()) == starts_before + 1  # (b) answers alone
+        assert response_starts()[-1]["status"] == 413
+        after_small = len(response_starts())
+
+        at_small = scope_with(b"8")
+        asyncio.run(ImportBodyLimitMiddleware(app)(at_small, receive, send))
+        assert app_calls == ["app"]  # exactly at the cap reaches the app
+        assert len(response_starts()) == after_small  # answered nothing
 
 
 def test_body_limit_stream_boundary_is_exact(

@@ -37,15 +37,43 @@ deterministic report bound, so it is repeatable.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import math
+import threading
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import NamedTuple
 
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
 from app.core.config import get_settings
+from app.db import session as db_session
+from app.db.constraints import violated_constraint
+from app.models import (
+    CustomerImport,
+    CustomerService,
+    DataOrigin,
+    ImportStatus,
+)
 from app.models.base import JsonValue
+from app.models.customer_service import FEATURE_SNAPSHOT_SERVICE_TYPE
 from app.schemas.features import FEATURE_NAMES, FEATURES
-from app.schemas.import_report import ImportFieldError
+from app.schemas.import_report import (
+    ImportCounts,
+    ImportFieldError,
+    ImportLineError,
+    ImportReport,
+)
+from app.services.customers import _register_customer, _upsert_service_snapshot
 from app.services.errors import (
+    ConcurrencyConflictError,
+    DomainError,
+    IdempotencyConflictError,
     ImportInvalidFileError,
     ImportPayloadTooLargeError,
     ImportTooManyRowsError,
@@ -99,6 +127,26 @@ _REQUIRED_COLUMNS = frozenset({CUSTOMER_ID_COLUMN, *FEATURE_NAMES})
 # categorical branch of the preprocessor as all-zeros — so its cell is
 # required instead.
 _BLANK_IS_MISSING = frozenset({"tenure", "MonthlyCharges", "TotalCharges"})
+
+# The two arbitrating uniques of the writing path (issue #22, D22, the
+# ADR-0014 posture): the registry's idempotency key arbitrates the
+# cross-process first write of the row, and the partial unique index on
+# current snapshots arbitrates two processes importing the same customer
+# at once. Both losses are the same outcome: the import fails, previous
+# chunks stay final, the row stays ``running`` and a retry converges.
+_KEY_UNIQUE = "uq_customer_imports_idempotency_key"
+_CURRENT_SNAPSHOT_INDEX = "uq_customer_services_current"
+
+# The 16 KB bound the ``ck_customer_imports_report_size`` CHECK measures
+# with ``pg_column_size`` (issue #22, D23).
+_REPORT_JSONB_LIMIT = 16384
+
+# Per-process in-flight guard (issue #22, D22): the keys currently
+# running a WRITING import in this process. The mutex only guards the
+# O(1) set operations — it is never held across database work — and
+# process death clears it naturally.
+_INFLIGHT_KEYS: set[str] = set()
+_INFLIGHT_LOCK = threading.Lock()
 
 
 class _RejectedLine(NamedTuple):
@@ -348,3 +396,383 @@ def _validate(raw_bytes: bytes) -> _Validation:
         if isinstance(parsed, _ValidLine):
             valid.append(parsed)
     return _Validation(lines=lines, valid=valid, blank_skipped=blank_skipped)
+
+
+@contextmanager
+def _inflight_guard(key: str) -> Iterator[None]:
+    """Hold the per-process in-flight slot of one idempotency key (D22).
+
+    Acquiring on every writing path (fresh and resume) makes same-key
+    concurrency a deterministic ``ConcurrencyConflictError`` at entry —
+    the check-and-add is one mutex-guarded set pair, never held across
+    database work — and the slot is released even when the run fails, so
+    the next attempt can converge.
+    """
+    with _INFLIGHT_LOCK:
+        if key in _INFLIGHT_KEYS:
+            raise ConcurrencyConflictError(
+                "an import with this idempotency key is already in flight"
+            )
+        _INFLIGHT_KEYS.add(key)
+    try:
+        yield
+    finally:
+        with _INFLIGHT_LOCK:
+            _INFLIGHT_KEYS.discard(key)
+
+
+def _translate_integrity(exc: IntegrityError) -> DomainError | None:
+    """Map the two arbitrating uniques into one conflict (issue #22, D22).
+
+    Only these two names translate — every other violation (CHECKs, FKs)
+    is a bug of the caller or the service, never a client answer, and
+    re-raises raw. Either loss fails the import the same way: previous
+    chunks stay final, the row stays ``running`` and a retry converges.
+    """
+    name = violated_constraint(exc)
+    if name == _KEY_UNIQUE:
+        return ConcurrencyConflictError(
+            "a concurrent import with this idempotency key committed first"
+        )
+    if name == _CURRENT_SNAPSHOT_INDEX:
+        return ConcurrencyConflictError(
+            "a concurrent import committed a current snapshot for one of"
+            " these customers first; retry the same idempotency key"
+        )
+    return None
+
+
+def _payload_nodes(payload: JsonValue) -> int:
+    """Every node the jsonb layout charges a JEntry for (keys included)."""
+    if isinstance(payload, dict):
+        return len(payload) + sum(_payload_nodes(value) for value in payload.values())
+    if isinstance(payload, list):
+        return len(payload) + sum(_payload_nodes(item) for item in payload)
+    return 1
+
+
+def _estimate_payload_bytes(payload: dict[str, JsonValue]) -> int:
+    """A conservative estimate of the payload's stored jsonb size, in bytes.
+
+    Copied from ``app.services.actions`` (issue #22, D23): the 16 KB
+    CHECK measures ``pg_column_size``, which charges every node a JEntry
+    of up to 8 bytes on top of the encoded data plus the object header —
+    so ``len(dump) + 8 * nodes + 16`` upper-bounds the stored size, while
+    a bare dump length is NOT conservative (a payload of many small pairs
+    costs jsonb more than its text).
+    """
+    dump = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return len(dump) + 8 * _payload_nodes(payload) + 16
+
+
+def _bounded_report_dict(report: ImportReport) -> dict[str, JsonValue]:
+    """The report as JSONB content, truncated to the 16 KB bound (D23).
+
+    The persisted JSONB and the answer carry the SAME content: the first
+    errors in file order are kept and the tail dropped deterministically
+    until the estimate fits, with ``errors_truncated`` counting every
+    dropped line entry — nothing is lost in the counts (``invalid`` and
+    ``errors_total`` remain). Validating the bounded dict back into the
+    DTO is the round trip a replay performs, so a fresh run's answer is
+    byte-identical to its retry by construction.
+    """
+    bounded: dict[str, JsonValue] = report.model_dump(mode="json")
+    truncated = 0
+    while (
+        _estimate_payload_bytes(bounded) > _REPORT_JSONB_LIMIT
+        and isinstance(bounded["errors"], list)
+        and bounded["errors"]
+    ):
+        bounded["errors"].pop()
+        truncated += 1
+    bounded["errors_truncated"] = truncated
+    return bounded
+
+
+def _counts(
+    validation: _Validation, inserted: int, updated: int, unchanged: int
+) -> ImportCounts:
+    """The report counts of one attempt (issue #22, D2/D20/D23).
+
+    ``total`` is every non-blank data row — inserted + updated + unchanged
+    + invalid — and blank rows appear only in ``blank_skipped``.
+    """
+    return ImportCounts(
+        total=len(validation.lines),
+        inserted=inserted,
+        updated=updated,
+        unchanged=unchanged,
+        invalid=len(validation.lines) - len(validation.valid),
+        blank_skipped=validation.blank_skipped,
+    )
+
+
+def _errors(validation: _Validation) -> list[ImportLineError]:
+    """One report entry per rejected line, in file order (issue #22, D23).
+
+    ``errors_total`` is ``len(errors)`` here and equals
+    ``counts.invalid`` — the equivalence the DTO documents — because a
+    line is rejected exactly when validation produced errors for it.
+    """
+    return [
+        ImportLineError(
+            line=line.line,
+            customer_id_ext=line.customer_id_ext,
+            fields=line.errors,
+        )
+        for line in validation.lines
+        if isinstance(line, _RejectedLine)
+    ]
+
+
+def _build_report(
+    validation: _Validation,
+    *,
+    file_sha256: str,
+    author: str,
+    inserted: int,
+    updated: int,
+    unchanged: int,
+    dry_run: bool,
+    import_id: uuid.UUID | None,
+    started_at: datetime,
+    completed_at: datetime,
+) -> ImportReport:
+    """The full report DTO of one attempt (issue #22, D17/D23).
+
+    ``origin`` is always the pinned ``demo_import`` and ``status`` is
+    ``completed`` only on a writing path — a dry run persists nothing, so
+    both ``import_id`` and ``status`` stay ``None``.
+    """
+    errors = _errors(validation)
+    return ImportReport(
+        import_id=import_id,
+        dry_run=dry_run,
+        file_sha256=file_sha256,
+        origin=DataOrigin.DEMO_IMPORT,
+        author=author,
+        status=None if dry_run else ImportStatus.COMPLETED,
+        counts=_counts(validation, inserted, updated, unchanged),
+        errors=errors,
+        errors_total=len(errors),
+        errors_truncated=0,
+        started_at=started_at,
+        completed_at=completed_at,
+    )
+
+
+def _chunks(items: list[_ValidLine], size: int) -> Iterator[list[_ValidLine]]:
+    """Consecutive slices of the valid lines, one chunk transaction each."""
+    for start in range(0, len(items), size):
+        yield items[start : start + size]
+
+
+def _find_row(key: str) -> CustomerImport | None:
+    """The registry row of a key, read in its own short transaction."""
+    with db_session.SessionLocal() as session:
+        row: CustomerImport | None = session.scalar(
+            select(CustomerImport).where(CustomerImport.idempotency_key == key)
+        )
+        return row
+
+
+def _insert_running_row(
+    *, key: str, author: str, file_sha256: str, started_at: datetime
+) -> uuid.UUID:
+    """First transaction: the registry row is persisted ``running`` (D21).
+
+    The key unique is the final arbiter of a cross-process first-write
+    race (ADR-0014): the loser's flush fails and translates into a
+    deterministic conflict — nothing was written yet.
+    """
+    try:
+        with db_session.SessionLocal() as session:
+            row = CustomerImport(
+                idempotency_key=key,
+                file_sha256=file_sha256,
+                origin=DataOrigin.DEMO_IMPORT,
+                author=author,
+                status=ImportStatus.RUNNING,
+                started_at=started_at,
+            )
+            session.add(row)
+            session.flush()
+            row_id: uuid.UUID = row.id
+            session.commit()
+    except IntegrityError as exc:
+        conflict = _translate_integrity(exc)
+        if conflict is None:
+            raise
+        raise conflict from exc
+    return row_id
+
+
+def _process_chunk(chunk: list[_ValidLine]) -> tuple[int, int, int]:
+    """One chunk transaction: per line, identity and snapshot together (D21).
+
+    The customer get-or-create flushes inside a savepoint (race
+    absorption), the current snapshot is compared on canonical dicts —
+    identical means ``unchanged`` and ZERO writes — and a divergent or
+    absent one closes + inserts through the no-commit primitive, so
+    customer and snapshot commit ATOMICALLY per chunk (the "customer
+    created before service" window does not exist per line). The
+    current-snapshot index is the final arbiter of a cross-process race:
+    the loser's commit fails and translates into a conflict that fails
+    the whole import — previous chunks stay final and a retry converges.
+    """
+    inserted = updated = unchanged = 0
+    try:
+        with db_session.SessionLocal() as session:
+            for line in chunk:
+                customer, created = _register_customer(session, line.customer_id_ext)
+                current: CustomerService | None = session.scalar(
+                    select(CustomerService).where(
+                        CustomerService.customer_id == customer.id,
+                        CustomerService.data_origin == DataOrigin.DEMO_IMPORT,
+                        CustomerService.service_type == FEATURE_SNAPSHOT_SERVICE_TYPE,
+                        CustomerService.valid_to.is_(None),
+                    )
+                )
+                if current is not None and current.attributes == line.attributes:
+                    unchanged += 1
+                    continue
+                _upsert_service_snapshot(
+                    session,
+                    customer_id=customer.id,
+                    data_origin=DataOrigin.DEMO_IMPORT,
+                    service_type=FEATURE_SNAPSHOT_SERVICE_TYPE,
+                    attributes=line.attributes,
+                )
+                if created:
+                    inserted += 1
+                else:
+                    updated += 1
+            session.commit()
+    except IntegrityError as exc:
+        conflict = _translate_integrity(exc)
+        if conflict is None:
+            raise
+        raise conflict from exc
+    return inserted, updated, unchanged
+
+
+def _complete_row(
+    import_id: uuid.UUID, report: dict[str, JsonValue], completed_at: datetime
+) -> None:
+    """Last transaction: ``completed`` plus the bounded report (D21/D23).
+
+    The report dict is pre-flighted against the 16 KB CHECK, so the
+    completion commit cannot fail on size; the row's timestamps mirror
+    the report's window — ``started_at`` from the first attempt,
+    ``completed_at`` from the attempt that completes the run.
+    """
+    with db_session.SessionLocal() as session:
+        row: CustomerImport | None = session.scalar(
+            select(CustomerImport).where(CustomerImport.id == import_id)
+        )
+        if row is None:  # pragma: no cover - the registry row of this run exists
+            raise ValueError(f"customer import {import_id} vanished mid-run")
+        row.status = ImportStatus.COMPLETED
+        row.completed_at = completed_at
+        row.report = report
+        session.commit()
+
+
+def _run(
+    key: str,
+    *,
+    author: str,
+    file_sha256: str,
+    validation: _Validation,
+    existing: CustomerImport | None,
+) -> ImportReport:
+    """The writing path behind the guard: fresh run or resume (D21/D22).
+
+    A fresh run persists the row ``running`` first; a resume reuses the
+    row's identity and original ``started_at`` and reprocesses the whole
+    file — lines a crashed attempt already committed read back as
+    ``unchanged`` and write nothing. Chunks commit one transaction each;
+    the attempt that reaches the end marks the row ``completed`` with the
+    bounded report and answers with the DTO validated FROM that dict, so
+    the answer a fresh run gives is byte-identical to its retry.
+    """
+    if existing is None:
+        started_at = datetime.now(UTC)
+        import_id = _insert_running_row(
+            key=key, author=author, file_sha256=file_sha256, started_at=started_at
+        )
+    else:
+        started_at = existing.started_at
+        import_id = existing.id
+    inserted = updated = unchanged = 0
+    for chunk in _chunks(validation.valid, get_settings().IMPORT_CHUNK_SIZE):
+        chunk_inserted, chunk_updated, chunk_unchanged = _process_chunk(chunk)
+        inserted += chunk_inserted
+        updated += chunk_updated
+        unchanged += chunk_unchanged
+    completed_at = datetime.now(UTC)
+    report = _build_report(
+        validation,
+        file_sha256=file_sha256,
+        author=author,
+        inserted=inserted,
+        updated=updated,
+        unchanged=unchanged,
+        dry_run=False,
+        import_id=import_id,
+        started_at=started_at,
+        completed_at=completed_at,
+    )
+    bounded = _bounded_report_dict(report)
+    _complete_row(import_id, bounded, completed_at)
+    return ImportReport.model_validate(bounded)
+
+
+def import_customers_csv(
+    raw_bytes: bytes,
+    *,
+    idempotency_key: str,
+    author: str,
+) -> ImportReport:
+    """Import customers from one raw CSV upload, idempotently (issue #22).
+
+    The file IS the payload (D4): the engine binds the client key to the
+    SHA-256 of these bytes. Validation runs whole before any write (D3) —
+    a structural defect (undecodable bytes, no header, unknown or missing
+    column) or an over-cap file raises before the registry row, while
+    per-line defects accumulate into the report and never write anything.
+    On the writing path the row is persisted ``running``, the valid lines
+    are processed in chunk transactions (customer + snapshot atomically
+    per line, identical snapshots writing NOTHING) and the last
+    transaction marks ``completed`` with a bounded report — the answer is
+    the DTO validated from that same dict, so a retry replays
+    byte-identically. A failed chunk rolls back only its own transaction
+    and the row stays ``running``; a retry with the same key and file
+    converges (D2).
+
+    The registry row is looked up after validation and guard acquisition
+    (D22): a divergent file behind the same key conflicts, a completed
+    run replays its persisted report without reprocessing, and a crashed
+    ``running`` row resumes. The author is normalized (trimmed) here; the
+    length cap is the HTTP contract of the follow-up route.
+    """
+    key = _require_key(idempotency_key)
+    author = _require_author(author)
+    file_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    validation = _validate(raw_bytes)
+    with _inflight_guard(key):
+        existing = _find_row(key)
+        if existing is not None:
+            if existing.file_sha256 != file_sha256:
+                raise IdempotencyConflictError(
+                    f"idempotency key {key!r} was already used with a different file"
+                )
+            if existing.status is ImportStatus.COMPLETED:
+                return ImportReport.model_validate(existing.report)
+        return _run(
+            key,
+            author=author,
+            file_sha256=file_sha256,
+            validation=validation,
+            existing=existing,
+        )

@@ -37,6 +37,18 @@ class Settings(BaseSettings):  # type: ignore[explicit-any]
     # exceed the #40 page bound (100) by configuration — an explicit
     # ``limit`` still obeys it.
     WORKLIST_CAPACITY: int = Field(default=20, ge=1)
+    # CSV import engine (issue #22, D24): the file is validated whole
+    # before any write, then processed in chunk transactions — this is the
+    # number of customers per transaction, never a queue.
+    IMPORT_CHUNK_SIZE: int = Field(default=200, ge=1)
+    # Row cap of one import file (issue #22, D24): enforced during the
+    # pure validation phase — a file over the cap is refused before the
+    # registry row or any customer write.
+    IMPORT_MAX_ROWS: int = Field(default=10_000, ge=1)
+    # Byte cap of the raw upload (issue #22, D24): the engine refuses the
+    # file before decoding it; the HTTP pre-read cap belongs to the
+    # route's follow-up PR.
+    IMPORT_MAX_BYTES: int = Field(default=2_097_152, ge=1)
     MODEL_PATH: str = "/models"
     # Active model version (ADR-0003): activation and rollback are config
     # changes plus a process restart, never runtime hot-swaps.

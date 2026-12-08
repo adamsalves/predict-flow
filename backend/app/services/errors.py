@@ -106,3 +106,32 @@ class ActionPayloadTooLargeError(DomainError):
 
     status_code = 400
     code = "action_payload_too_large"
+
+
+class ImportPayloadTooLargeError(DomainError):
+    """The CSV upload exceeds the raw-bytes cap (issue #22, D24/D25): the
+    file is refused before decoding, parsing or writing anything — the
+    demo import is a bounded administrative operation, not a bulk
+    loader."""
+
+    status_code = 413
+    code = "payload_too_large"
+
+
+class ImportTooManyRowsError(DomainError):
+    """The CSV file declares more data rows than one import accepts
+    (issue #22, D24/D25): the cap is enforced during the pure validation
+    phase, before the registry row or any customer write."""
+
+    status_code = 422
+    code = "import_too_many_rows"
+
+
+class ImportInvalidFileError(DomainError):
+    """The CSV file is structurally invalid (issue #22, D19/D25): not
+    decodable as UTF-8, headerless, missing required columns, carrying an
+    unknown column or simply empty. A structural refusal is never a
+    per-line report — the file cannot be interpreted at all."""
+
+    status_code = 422
+    code = "import_invalid_file"

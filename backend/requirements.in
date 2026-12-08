@@ -4,6 +4,10 @@
 # model.joblib and serving loads it via joblib.load, so both environments
 # must resolve the exact same versions (parity enforced by
 # scripts/check_dependency_parity.py, see ADR-0017).
+# python-multipart implements the multipart/form-data parser FastAPI's
+# UploadFile/Form parameters need (issue #22): the CSV import route
+# declares them, so the parser must ship in the runtime image.
+python-multipart
 fastapi
 uvicorn[standard]
 sqlalchemy

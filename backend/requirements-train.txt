@@ -106,6 +106,8 @@ python-dotenv==1.2.4
     #   -r requirements.txt
     #   pydantic-settings
     #   uvicorn
+python-multipart==0.0.34
+    # via -r requirements.txt
 pyyaml==6.0.4
     # via
     #   -r requirements.txt

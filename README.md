@@ -249,6 +249,25 @@ curl 'http://127.0.0.1:8000/api/v1/actions/outcomes-report'
 curl 'http://127.0.0.1:8000/api/v1/actions/outcomes-report?data_origin=historical_test'
 ```
 
+## Importação de clientes por CSV: `POST /api/v1/customers/import` (issue #22)
+
+Endpoint administrativo da demo que alimenta clientes e snapshots de serviço a partir de um upload CSV (Telco-shaped: `customerID` + as 19 features do contrato), idempotente por `Idempotency-Key` (ADR-0014). O envelope é `multipart/form-data`: `file` (obrigatório), `dry_run` (obrigatório — sem a flag a requisição não passa de 422; um POST casual nunca escreve por acidente) e `author` (opcional, default `csv-import`, trimmed, 1–100 caracteres).
+
+- **dry run** valida o arquivo inteiro contra o estado atual e responde **200** com o relatório do que ACONTECERIA — zero escritas, nem sequer registro de importação; repetível e determinístico.
+- **import real** nasce **201** com o relatório do attempt que completou: contadores `inserted`/`updated`/`unchanged`/`invalid` (soma = `total`) mais `blank_skipped` (linhas em branco não consomem número), erros por linha (`field` + código congelado: `required`/`type`/`range`/`vocabulary`/`duplicate`/`ragged`) e a identidade do registro (`import_id`, `status=completed`). Linhas inválidas são reportadas, nunca escritas; a validação estrutural é da arquivo inteira (vazio, sem header, coluna desconhecida, bytes não-UTF-8 → **422** `import_invalid_file`; mais de 10 000 linhas → **422** `import_too_many_rows`; upload acima de 2 MiB → **413** `payload_too_large` antes de qualquer leitura/validação).
+- **Retry e reimportação** (o arquivo é o payload): mesma chave + mesmo arquivo → **replay byte-idêntico** do relatório persistido (**200**, sem reprocessar nem duplicar); mesma chave + arquivo divergente → **409** `idempotency_conflict`; segunda chamada com a mesma chave ainda em curso → **409** `concurrency_conflict`; **chave nova + mesmo arquivo converge** — linhas já idênticas leem `unchanged` e escrevem nada. Um attempt que morre no meio retoma na próxima chamada idêntica: os chunks já commitados voltam como `unchanged`.
+- **Origem e convenção**: linhas gravadas com `data_origin=demo_import` e snapshot de serviço na convenção `feature_snapshot` — é esse snapshot que o batch de scoring (issue #18) pontua depois. Linha inválida é reportada por linha, nunca escrita.
+- **Limite do autor**: `author` identifica quem rodou a importação (auditabilidade do registro); cap de 100 caracteres, trimmed, nunca parte de qualquer identidade.
+
+```bash
+curl -F file=@data/raw/Telco-Customer-Churn.csv -F dry_run=true \
+  -H 'Idempotency-Key: import-demo-1' http://127.0.0.1:8000/api/v1/customers/import
+curl -F file=@data/raw/Telco-Customer-Churn.csv -F dry_run=false -F author=analyst-a \
+  -H 'Idempotency-Key: import-demo-1' http://127.0.0.1:8000/api/v1/customers/import
+```
+
+> **Bloqueio de dados reais**: este endpoint é administrativo e **somente-local da demo** — não há autenticação nem autorização. Antes de qualquer dado real de cliente ou exposição além do localhost, o trabalho de identidade/autorização (issue #17) e a revisão de proteção específica deste endpoint são obrigatórios (ADR-0010).
+
 ## Testes
 
 Com Python 3.12+:

@@ -33,11 +33,10 @@ jobs:
       # (limitação documentada do token), então o release dispara os checks
       # required ele próprio; sem isso o merge nunca fica liberado.
       actions: write
-      # Pré-poll do statusCheckRollup e `gh pr checks --watch` (#90): ambos
-      # fazem uma única query GraphQL ao rollup, e ela exige leitura de check
-      # runs e de commit statuses. Especificar o permissions block zera o que
-      # não está listado — sem estas duas, a consulta falha com "Resource not
-      # accessible by integration" e o pré-poll degrada para timeout de 5 min.
+      # Poll SHA-based de check-runs via `gh api` (#90): a consulta exige
+      # leitura de check runs. Especificar o permissions block zera o que
+      # não está listado — sem estas duas, a consulta falha com "Resource
+      # not accessible by integration" e o poll degrada para timeout.
       checks: read
       statuses: read
     env:
@@ -257,35 +256,36 @@ jobs:
           gh workflow run ci.yml --ref "$BRANCH"
           gh workflow run process-lints.yml --ref "$BRANCH"
 
-          # `gh pr checks --watch` falha na hora ("no checks reported") enquanto
-          # os check-runs ainda não registraram no head SHA — o dispatch leva
-          # alguns segundos. Esperar os dois contextos obrigatórios existirem
-          # antes do --watch (até 5 min).
-          ready=0
+          # Poll by the head SHA, not the PR's statusCheckRollup: check-runs
+          # from workflow_dispatch on the head branch never show up in a
+          # bot-created PR's rollup (structural quirk — issue #90 4th
+          # dispatch: PR #92 had both checks green on the SHA while the
+          # rollup stayed empty). The SHA is exactly what branch protection
+          # reads at merge time. One poll replaces the old pré-poll +
+          # `gh pr checks --watch` pair, which read that same blind rollup.
+          HEAD_SHA=$(gh pr view "$PR_URL" --json headRefOid -q .headRefOid)
+          echo "Aguardando backend/process-lints no head SHA $HEAD_SHA"
+          ok=0
           poll_err=""
-          for _ in $(seq 1 60); do
-            if names=$(gh pr view "$PR_URL" --json statusCheckRollup \
-              -q '.statusCheckRollup[] | .name // .context' 2>&1); then
-              if grep -qx backend <<< "$names" && grep -qx process-lints <<< "$names"; then
-                ready=1
+          for _ in $(seq 1 120); do
+            if report=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs" 2>&1); then
+              # Fail fast: a registered failing conclusion aborts now,
+              # instead of burning the whole 10-minute window.
+              bad=$(jq -r '.check_runs[] | select((.name=="backend" or .name=="process-lints") and .conclusion != null and .conclusion != "success") | "\(.name): \(.conclusion)"' <<< "$report" || true)
+              [ -n "$bad" ] && { echo "::error::Check do PR do changelog falhou no head SHA — $bad"; exit 1; }
+              if [ "$(jq -r '[.check_runs[] | select((.name=="backend" or .name=="process-lints") and .conclusion=="success") | .name] | unique | length' <<< "$report")" = 2 ]; then
+                ok=1
                 break
               fi
             else
               # Keep the last failure visible: the swallowed stderr once turned
-              # a permission error into a misleading 5-minute timeout
+              # a permission error into a misleading timeout
               # (review of PR #91, suggestion 3).
-              poll_err=$(tail -n1 <<< "$names")
+              poll_err=$(tail -n1 <<< "$report")
             fi
             sleep 5
           done
-          [ "$ready" = 1 ] || { echo "::error::Checks do PR do changelog não registraram no head SHA em 5 min${poll_err:+ — última consulta: $poll_err}"; exit 1; }
-
-          # Bloqueia até todos os checks terminarem: exit 0 com todos verdes;
-          # qualquer outro código indica falha/pendente — aborta fail-closed.
-          if ! gh pr checks "$PR_URL" --watch; then
-            echo "::error::Checks do PR do changelog não passaram — abortando antes do merge"
-            exit 1
-          fi
+          [ "$ok" = 1 ] || { echo "::error::Checks do PR do changelog não ficaram verdes no head SHA em 10 min${poll_err:+ — última consulta: $poll_err}"; exit 1; }
 
           # A protection reavalia o estado mergeable de forma assíncrona após
           # os checks (lições #80/#114): PR verde pode recusar a 1ª tentativa.

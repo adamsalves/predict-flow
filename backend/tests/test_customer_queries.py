@@ -514,6 +514,11 @@ def test_get_customer_detail_timeline_is_bounded_and_ordered(
     assert [entry.prediction_id for entry in detail.timeline] == [
         row.id for row in expected_page
     ]
+    # Every entry is projected with the customer's external identity —
+    # never an anonymous one.
+    assert all(
+        entry.customer_id_ext == "pf-timeline-vol" for entry in detail.timeline
+    )
     assert [(entry.data_origin, entry.score_at) for entry in detail.timeline] == [
         (row.data_origin, row.score_at) for row in expected_page
     ]

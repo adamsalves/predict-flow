@@ -268,6 +268,20 @@ curl -F file=@data/raw/Telco-Customer-Churn.csv -F dry_run=false -F author=analy
 
 > **Bloqueio de dados reais**: este endpoint é administrativo e **somente-local da demo** — não há autenticação nem autorização. Antes de qualquer dado real de cliente ou exposição além do localhost, o trabalho de identidade/autorização (issue #17) e a revisão de proteção específica deste endpoint são obrigatórios (ADR-0010).
 
+## Leitura de clientes: `GET /api/v1/customers` e `GET /api/v1/customers/{customer_id_ext}` (issue #24)
+
+O lado de leitura do registro de clientes: uma **listagem paginada** com busca e filtro de risco, e a **visão 360** de um cliente em um único request. Ambas são leitura pura — sem modelo, sem porta 503 — e de custo fixo (3 statements na lista, 6 no detalhe, provados pelo instrumento de contagem de statements dos testes): a resposta nunca escala queries com o volume.
+
+- **Lista**: busca por **prefixo case-insensitive de `customer_id_ext`** (o termo é trimmed e os wildcards `%`/`_` são literais — o filtro significa "começa com o texto exato"), filtro **`risk_band`** (`high`/`low` — casa o cliente cuja QUALQUER predição vigente, uma por origem (ADR-0015), tem a banda; cliente sem predição nunca casa) e **paginação** `limit` 1–100 (default 20) com `offset` — itens ordenados por `customer_id_ext` ASC, sem repetição ou omissão entre páginas, e `total` cobrindo todo o universo da busca. Cada item carrega `current_predictions` com **uma entrada por origem**; lista vazia é o caso comum do cliente que nunca pontuou.
+- **Visão 360** (`GET /api/v1/customers/{customer_id_ext}`, identidade **exata** — a busca da lista é difusa, o detalhe não): perfil + `services` (snapshots vigentes de serviço, `valid_to IS NULL`, por origem) + `current_predictions` (uma por origem, com `OutcomeState`) + `timeline` + `actions` + `timeline_total`. A timeline é a **janela recente** do histórico completo (`timeline_limit` default 10, máx 50); `timeline_total` é o tamanho total. `actions` é a janela recente das ações (`actions_limit` default 10, máx 50) e lista vazia é o honesto "nenhuma ação ainda". Seções opcionais vazias são dados, não erro.
+- **Contratos do histórico completo**: a visão 360 entrega a janela recente em um request; o histórico completo continua nos seus próprios contratos paginados — **`GET /api/v1/predictions?customer_id_ext=<ext>`** (issue #10) para predições e **`GET /api/v1/actions?customer_id_ext=<ext>`** (issue #19) para ações (com o total de cada um).
+- **Erros**: `customer_id_ext` desconhecido no detalhe → **404** `customer_not_found` no envelope comum; parâmetros fora da faixa (`limit`/`offset`/`risk_band`/`timeline_limit`/`actions_limit`) → **422** no envelope comum — nunca clamp silencioso.
+
+```bash
+curl 'http://127.0.0.1:8000/api/v1/customers?customer_id_ext=cust&risk_band=high&limit=5'
+curl http://127.0.0.1:8000/api/v1/customers/cust-live-1
+```
+
 ## Testes
 
 Com Python 3.12+:

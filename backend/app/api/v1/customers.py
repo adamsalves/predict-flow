@@ -170,9 +170,11 @@ def list_customers(
     predictions never matches. Every item carries
     ``current_predictions`` with one ``PredictionSummary`` per origin;
     an empty list is the common demo case (identified customers that
-    never scored), an item, not an omission. No internal UUID is exposed
-    (owner decision P4): the unique external id addresses the customer
-    everywhere, and the 360 view resolves one customer's full state.
+    never scored), an item, not an omission. The customer's internal id
+    never appears (owner decision P4): the unique external id addresses
+    the customer everywhere. Prediction internal ids ride with the
+    ``PredictionSummary`` reuse exactly as ``GET /predictions`` serves
+    them, and the 360 view resolves one customer's full state.
 
     Read-only: no model, no concurrency gate, so no 503 — only the
     common {422, 500} responses apply. Route order (D1): declared before
@@ -216,7 +218,7 @@ def get_customer_detail(
 
     ``timeline`` is the recent bounded window (D7): ``timeline_limit``
     caps the page (default 10, at most 50 — the range is validated in
-    the annotation, the first default-carrying Query of the codebase)
+    the annotation)
     and ``timeline_total`` reports the complete-history size, whose full
     pagination contract is ``GET /api/v1/predictions?customer_id_ext=``
     (issue #10, D8). ``actions`` is bounded the same way (D9, the

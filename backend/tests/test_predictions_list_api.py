@@ -12,10 +12,13 @@ database is session-scoped and shared by every API test; the shared
 from datetime import timedelta
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 from app.models import DataOrigin
-from tests.conftest import SCORE_BASE, PredictionSeeder
+from tests.conftest import SCORE_BASE, PredictionSeeder, statement_capture
 
 
 def _list(client: TestClient, **params: str | int | bool) -> httpx.Response:
@@ -234,6 +237,58 @@ def test_is_current_filter_follows_activation(
     assert _page_ids(current) == [str(second)]
     history = _list(predict_client, customer_id_ext=ext, is_current="false")
     assert _page_ids(history) == [str(first)]
+
+
+def test_is_current_filter_compiles_the_bare_column(
+    client: TestClient,
+    migrated_db_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    seeder: PredictionSeeder,
+) -> None:
+    """Both ``?is_current`` branches compile the bare column (issue #71):
+    PostgreSQL proves a partial index predicate from the bare column but
+    not from the ``IS true``/``IS false`` the ``.is_()`` rendering produces,
+    so the page and its inherited count must carry the bare predicate —
+    the SQL-text invariant the listing pins (measured plans are identical
+    today: the non-partial origin/score index serves the page). The wiring
+    of the customers instrument (test_customers_api): the statements are
+    captured on the engine ``SessionLocal`` was repointed to, seeding
+    outside the window."""
+    current = seeder.add(customer_id_ext=f"cur-{seeder.marker}")
+    superseded = seeder.add(customer_id_ext=f"old-{seeder.marker}", activate=False)
+    engine = create_engine(migrated_db_url)
+    try:
+        monkeypatch.setattr(
+            "app.db.session.SessionLocal",
+            sessionmaker(bind=engine, autoflush=False, expire_on_commit=False),
+        )
+        for params, fragment, expected in (
+            ({"is_current": "true"}, "AND churn_predictions.is_current", current),
+            (
+                {"is_current": "false"},
+                "NOT churn_predictions.is_current",
+                superseded,
+            ),
+        ):
+            with statement_capture(engine) as capture:
+                response = _list(
+                    client, model_version=seeder.marker, limit=100, **params
+                )
+            assert response.status_code == 200
+            assert _page_ids(response) == [str(expected)]  # semantics unchanged
+            page = [
+                s
+                for s in capture.statements
+                if "ORDER BY churn_predictions.score_at" in s
+            ]
+            count = [s for s in capture.statements if s.startswith("SELECT count(")]
+            assert len(page) == 1 and len(count) == 1
+            assert f"{fragment} ORDER BY" in page[0]
+            assert fragment in count[0]
+            assert "IS true" not in capture.joined()
+            assert "IS false" not in capture.joined()
+    finally:
+        engine.dispose()
 
 
 def test_openapi_declares_the_list_route(predict_client: TestClient) -> None:

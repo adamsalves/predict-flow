@@ -14,14 +14,14 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, delete, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, get_settings
 from app.main import app
 from app.models import ChurnPrediction, Customer
 from app.schemas.manifest import ModelManifest
-from tests.conftest import SAMPLE_INPUT
+from tests.conftest import SAMPLE_INPUT, PredictionSeeder, statement_capture
 
 
 def _key() -> str:
@@ -225,6 +225,21 @@ def test_predict_503_when_model_not_loaded(predict_client: TestClient) -> None:
     assert resp.json()["error"]["code"] == "service_unavailable"
 
 
+def test_predict_503_when_gate_not_initialized(predict_client: TestClient) -> None:
+    """A missing concurrency gate refuses the call before any inference,
+    in the common envelope like the model 503 above (issue #71): stable
+    code, the gate-specific message and the request id that correlates the
+    server-side log line. The lifespan repopulates the state, so no
+    restore is needed (same pattern as the model 503)."""
+    app.state.predict_semaphore = None
+    resp = _predict(predict_client, dict(SAMPLE_INPUT), _key())
+    assert resp.status_code == 503
+    body = resp.json()["error"]
+    assert body["code"] == "service_unavailable"
+    assert body["message"] == "predict gate not initialized"
+    assert body["request_id"] == resp.headers["x-request-id"]
+
+
 def test_openapi_documents_predict_contract(
     predict_client: TestClient,
 ) -> None:
@@ -242,3 +257,52 @@ def test_openapi_documents_predict_contract(
 def test_app_state_is_populated_during_lifespan(predict_client: TestClient) -> None:
     assert app.state.loaded_model is not None
     assert app.state.predict_semaphore is not None
+
+
+def test_predict_demotion_compiles_the_bare_column(
+    predict_client: TestClient,
+    migrated_db_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    seeder: PredictionSeeder,
+) -> None:
+    """The demotion UPDATE keeps the bare ``is_current`` column (issue #71):
+    it is the predicate the partial unique index
+    ``uq_churn_predictions_current`` — the arbiter of the activation race
+    (ADR-0014) — proves, so the write path of every predict must never
+    compile ``IS true``. A customer with an existing current prediction
+    (seeded outside the window) is predicted again: the recorded row is
+    demoted before the new insert. The wiring of the customers instrument
+    (test_customers_api): the statements are captured on the engine
+    ``SessionLocal`` was repointed to."""
+    ext = f"cust-{seeder.marker}"
+    seeder.add(customer_id_ext=ext, activate=True)
+    engine = create_engine(migrated_db_url)
+    try:
+        monkeypatch.setattr(
+            "app.db.session.SessionLocal",
+            sessionmaker(bind=engine, autoflush=False, expire_on_commit=False),
+        )
+        with statement_capture(engine) as capture:
+            resp = _predict(
+                predict_client, {**SAMPLE_INPUT, "customer_id_ext": ext}, _key()
+            )
+        assert resp.status_code == 201
+        updates = [
+            s for s in capture.statements if s.startswith("UPDATE churn_predictions")
+        ]
+        assert len(updates) == 1
+        assert "SET is_current=" in updates[0]
+        assert "AND churn_predictions.is_current" in updates[0]
+        assert "IS true" not in capture.joined()
+        assert "IS false" not in capture.joined()
+    finally:
+        # The predict-created row references the seeder's customer: remove
+        # it before the seeder's own cleanup runs (FK order).
+        with Session(engine) as session:
+            session.execute(
+                delete(ChurnPrediction).where(
+                    ChurnPrediction.id == resp.json()["prediction_id"]
+                )
+            )
+            session.commit()
+        engine.dispose()

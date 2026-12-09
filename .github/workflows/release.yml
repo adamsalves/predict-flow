@@ -22,7 +22,24 @@ jobs:
     needs: ci
     runs-on: ubuntu-latest
     permissions:
+      # Push da branch/tag do changelog e merge do PR (#90).
       contents: write
+      # Criar, aplicar label e mergear o PR do changelog (#90).
+      pull-requests: write
+      # Label do PR: labels passam pela API de issues (endpoint de labels).
+      issues: write
+      # Disparar ci.yml/process-lints.yml na branch do changelog (#90):
+      # PRs criados com GITHUB_TOKEN não disparam eventos pull_request
+      # (limitação documentada do token), então o release dispara os checks
+      # required ele próprio; sem isso o merge nunca fica liberado.
+      actions: write
+      # Pré-poll do statusCheckRollup e `gh pr checks --watch` (#90): ambos
+      # fazem uma única query GraphQL ao rollup, e ela exige leitura de check
+      # runs e de commit statuses. Especificar o permissions block zera o que
+      # não está listado — sem estas duas, a consulta falha com "Resource not
+      # accessible by integration" e o pré-poll degrada para timeout de 5 min.
+      checks: read
+      statuses: read
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: v${{ inputs.version }}
@@ -173,21 +190,144 @@ jobs:
           mv /tmp/changelog_new.md CHANGELOG.md
           echo "updated=true" >> "$GITHUB_OUTPUT"
 
-      - name: Commitar CHANGELOG.md na main
+      - name: Abrir PR do CHANGELOG
+        id: changelog_pr
         if: steps.changelog.outputs.updated == 'true'
         run: |
           set -euo pipefail
+          BRANCH="chore/changelog-$VERSION"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Self-heal: uma run anterior que falhou após criar a branch deixa
+          # branch remota stale (e um PR aberto apontando para ela). O conteúdo
+          # é regenerado a cada run, então descartar é sempre seguro; apagar a
+          # head branch fecha o PR antigo automaticamente.
+          git push origin --delete "$BRANCH" 2>/dev/null || true
+          git checkout -b "$BRANCH"
           git add CHANGELOG.md
           git commit -m "docs: changelog $VERSION"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          git push origin "$BRANCH"
+          # Corpo mínimo que passa no gate check_pr_body.py (seção de critérios
+          # presente, nenhum closing keyword). Placeholder no heredoc citado:
+          # um heredoc não citado expandiria os backticks do conteúdo.
+          cat > /tmp/changelog_pr_body.md <<'EOF'
+          ## Contexto
+
+          Entrada do CHANGELOG.md para a release __VERSION__, gerada automaticamente pelo workflow de release. O commit direto na main é rejeitado pela branch protection, então a entrada entra por PR com os checks obrigatórios.
+
+          ## O que muda
+
+          - Entrada `## [__VERSION__]` inserida imediatamente abaixo do marcador do CHANGELOG.md
+          - Link de comparação `__VERSION__:` inserido no bloco `<!-- compare-links -->`
+
+          ## Como verificar
+
+          - [ ] O diff contém apenas o CHANGELOG.md: entrada nova imediatamente abaixo de `<!-- novas releases são inseridas imediatamente abaixo deste marcador -->` e link no bloco `<!-- compare-links -->`.
+
+          ## Critérios de aceite
+
+          - [x] Entrada construída pelos steps de notas do workflow, com o guard de re-run preservado (entrada já na main → `updated=false` → nenhum PR novo)
+          - [x] Escopo do commit limitado ao CHANGELOG.md
+          EOF
+          sed -i "s/__VERSION__/$VERSION/g" /tmp/changelog_pr_body.md
+          PR_URL=$(gh pr create \
+            --title "docs: changelog $VERSION" \
+            --body-file /tmp/changelog_pr_body.md \
+            --base main --head "$BRANCH")
+          echo "PR do changelog: $PR_URL"
+          echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+          # Label best-effort: a API de labels de PR passa pelo endpoint de
+          # issues; falhar aqui não pode abortar a release (o PR já existe e é
+          # mergeado no step seguinte).
+          if ! label_out=$(gh pr edit "$PR_URL" --add-label "type:docs" 2>&1); then
+            echo "::warning::Label type:docs não aplicado ao PR do changelog (seguindo sem o label): $label_out"
+          fi
+
+      - name: Aguardar checks e mergear o PR do changelog
+        if: steps.changelog_pr.outputs.pr_url != ''
+        env:
+          PR_URL: ${{ steps.changelog_pr.outputs.pr_url }}
+        run: |
+          set -euo pipefail
+          BRANCH="chore/changelog-$VERSION"
+          # PRs criados com GITHUB_TOKEN não disparam eventos pull_request
+          # (limitação documentada do token), então o release dispara os checks
+          # required na própria branch: os check-runs anexam ao SHA da head e
+          # é isso que a protection lê no merge.
+          gh workflow run ci.yml --ref "$BRANCH"
+          gh workflow run process-lints.yml --ref "$BRANCH"
+
+          # `gh pr checks --watch` falha na hora ("no checks reported") enquanto
+          # os check-runs ainda não registraram no head SHA — o dispatch leva
+          # alguns segundos. Esperar os dois contextos obrigatórios existirem
+          # antes do --watch (até 5 min).
+          ready=0
+          poll_err=""
+          for _ in $(seq 1 60); do
+            if names=$(gh pr view "$PR_URL" --json statusCheckRollup \
+              -q '.statusCheckRollup[] | .name // .context' 2>&1); then
+              if grep -qx backend <<< "$names" && grep -qx process-lints <<< "$names"; then
+                ready=1
+                break
+              fi
+            else
+              # Keep the last failure visible: the swallowed stderr once turned
+              # a permission error into a misleading 5-minute timeout
+              # (review of PR #91, suggestion 3).
+              poll_err=$(tail -n1 <<< "$names")
+            fi
+            sleep 5
+          done
+          [ "$ready" = 1 ] || { echo "::error::Checks do PR do changelog não registraram no head SHA em 5 min${poll_err:+ — última consulta: $poll_err}"; exit 1; }
+
+          # Bloqueia até todos os checks terminarem: exit 0 com todos verdes;
+          # qualquer outro código indica falha/pendente — aborta fail-closed.
+          if ! gh pr checks "$PR_URL" --watch; then
+            echo "::error::Checks do PR do changelog não passaram — abortando antes do merge"
+            exit 1
+          fi
+
+          # A protection reavalia o estado mergeable de forma assíncrona após
+          # os checks (lições #80/#114): PR verde pode recusar a 1ª tentativa.
+          # Confirmar pelo ESTADO do PR e não só pelo exit code: --delete-branch
+          # pode falhar na limpeza local APÓS o merge ter acontecido.
+          merged=0
+          out=""
+          for _ in $(seq 1 5); do
+            state=$(gh pr view "$PR_URL" --json state -q .state 2>/dev/null || true)
+            if [ "$state" = "MERGED" ]; then
+              merged=1
+              break
+            fi
+            if ! out=$(gh pr merge --squash --delete-branch "$PR_URL" 2>&1); then
+              echo "Merge recusado; aguardando recompute do mergeable..."
+              sleep 15
+              continue
+            fi
+            # Re-read right after an exit-0 merge: a merge that succeeds on the
+            # last attempt would otherwise end the loop without a state check
+            # (the top-of-iteration read never runs again) and be reported as a
+            # failure even though it happened (review of PR #91, finding 2).
+            state=$(gh pr view "$PR_URL" --json state -q .state 2>/dev/null || true)
+            if [ "$state" = "MERGED" ]; then
+              merged=1
+              break
+            fi
+            sleep 15
+          done
+          [ "$merged" = 1 ] || { echo "::error::Merge do PR do changelog não confirmado após 5 tentativas${out:+ — última saída: $out}"; exit 1; }
 
       - name: Criar tag anotada
         run: |
           set -euo pipefail
-          git tag -a "$VERSION" -m "Release $VERSION"
+          # A tag aponta para o HEAD NOVO da main: no caminho normal, o squash
+          # do PR do changelog acabou de entrar; no caminho updated=false do
+          # guard (recuperação de falha pós-merge), é o main corrente — a
+          # entrada já está no histórico em ambos os casos.
+          git fetch origin main
+          TAG_SHA=$(git rev-parse origin/main)
+          echo "Tag $VERSION apontando para $TAG_SHA (HEAD da main)"
+          git tag -a "$VERSION" -m "Release $VERSION" "$TAG_SHA"
           git push origin "refs/tags/$VERSION"
 
       - name: Publicar GitHub Release

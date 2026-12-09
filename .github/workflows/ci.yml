@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_call:
+  # Dispatch manual (issue #90): PRs criados com GITHUB_TOKEN não disparam
+  # eventos pull_request (limitação documentada do token), então o release.yml
+  # dispara este workflow na branch do PR do changelog — os check-runs anexam
+  # ao SHA da head e é isso que a branch protection lê no merge.
+  workflow_dispatch:
 
 jobs:
   backend:

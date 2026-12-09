@@ -164,10 +164,10 @@ jobs:
             } > CHANGELOG.md
           fi
           awk -v f=/tmp/changelog_entry.md \
-            '/<!-- novas releases/{while((getline line<f)>0) print line} 1' CHANGELOG.md > /tmp/changelog_new.md
+            '/<!-- novas releases/{print; while((getline line<f)>0) print line; next} 1' CHANGELOG.md > /tmp/changelog_new.md
           mv /tmp/changelog_new.md CHANGELOG.md
           awk -v f=/tmp/compare_link.txt \
-            '/<!-- compare-links/{while((getline line<f)>0) print line} 1' CHANGELOG.md > /tmp/changelog_new.md
+            '/<!-- compare-links/{print; while((getline line<f)>0) print line; next} 1' CHANGELOG.md > /tmp/changelog_new.md
           mv /tmp/changelog_new.md CHANGELOG.md
           echo "updated=true" >> "$GITHUB_OUTPUT"
 

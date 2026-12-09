@@ -423,7 +423,11 @@ def _activate(session: Session, origin: DataOrigin, items: Sequence[BatchItem]) 
         .where(
             ChurnPrediction.customer_id.in_(customer_ids),
             ChurnPrediction.data_origin == origin,
-            ChurnPrediction.is_current.is_(True),
+            # Bare current column, not ``is_(True)``: the partial unique
+            # index ``uq_churn_predictions_current`` is provable from the
+            # bare column only (same reasoning as the unitary demotion in
+            # predictions.record_prediction, issue #71).
+            ChurnPrediction.is_current,
             ChurnPrediction.id.not_in(prediction_ids),
         )
         .values(is_current=False)
@@ -499,7 +503,10 @@ def _report(session: Session, batch: Batch, duration: timedelta) -> BatchReport:
     activated = session.scalar(
         select(func.count(ChurnPrediction.id)).where(
             ChurnPrediction.id.in_(prediction_ids),
-            ChurnPrediction.is_current.is_(True),
+            # Bare current column for rule uniformity with the demotions
+            # (issue #71): measured plans are identical here either way —
+            # no partial index is a candidate for this id-led read.
+            ChurnPrediction.is_current,
         )
     )
     return BatchReport(

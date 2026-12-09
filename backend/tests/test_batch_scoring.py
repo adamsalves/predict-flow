@@ -50,6 +50,7 @@ from app.services.errors import BatchConflictError, ConcurrencyConflictError
 from app.services.model_loader import LoadedModel, load_active_model
 from app.services.predictions import record_prediction
 from app.services.scoring import score_customer
+from tests.conftest import statement_capture
 
 ORIGIN = DataOrigin.PROSPECTIVE
 
@@ -913,3 +914,48 @@ def test_sequential_batches_activate_benign(
         assert identity is not None
         session.delete(identity)
         session.commit()
+
+
+def test_batch_demotion_and_report_compile_the_bare_column(
+    batch_model: LoadedModel,
+    batch_sessions: sessionmaker[Session],
+    migrated_db_url: str,
+    batch_cleanup: list[uuid.UUID],
+) -> None:
+    """The batch write path keeps the bare ``is_current`` column (issue #71):
+    the ``_activate`` demotion targets exactly the predicate the partial
+    unique index proves and the ``_report`` count is uniform with it — no
+    statement of the run compiles ``IS true``. A customer with a prior
+    current prediction (seeded outside the window, on its own engine as in
+    the HTTP captures) is scored once: the run demotes the prior through
+    the per-item record and the set-based activation, then reports one
+    activation."""
+    ext, customer_id = _registered(batch_sessions, ["bare-000"])[0]
+    _seed_current(batch_sessions, customer_id, score_at=datetime.now(UTC))
+    engine = create_engine(migrated_db_url)
+    maker = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    try:
+        with statement_capture(engine) as capture:
+            result = run_scoring_batch(
+                maker,
+                batch_model,
+                [_candidate(ext, customer_id)],
+                origin=ORIGIN,
+                batch_key="bare",
+            )
+        batch_cleanup.append(result.batch_id)
+        assert result.status is BatchStatus.COMPLETED
+        assert result.activated == 1  # the prior was demoted, the new is current
+        updates = [
+            s for s in capture.statements if s.startswith("UPDATE churn_predictions")
+        ]
+        demotions = [s for s in updates if "NOT IN" in s]
+        assert len(demotions) == 1
+        assert "AND churn_predictions.is_current" in demotions[0]
+        counts = [s for s in capture.statements if s.startswith("SELECT count(")]
+        assert len(counts) == 1
+        assert "AND churn_predictions.is_current" in counts[0]
+        assert "IS true" not in capture.joined()
+        assert "IS false" not in capture.joined()
+    finally:
+        engine.dispose()

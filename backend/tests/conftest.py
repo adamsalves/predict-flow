@@ -405,3 +405,51 @@ def statement_counter(engine: sa.Engine) -> Iterator[StatementCounter]:
         yield counter
     finally:
         event.remove(engine, "before_cursor_execute", _increment)
+
+
+class StatementCapture:
+    """The statement texts captured by ``statement_capture`` (issue #71)."""
+
+    def __init__(self) -> None:
+        self.statements: list[str] = []
+
+    def joined(self) -> str:
+        """Every captured statement, newline-joined (substring scans)."""
+        return "\n".join(self.statements)
+
+
+@contextmanager
+def statement_capture(engine: sa.Engine) -> Iterator[StatementCapture]:
+    """Capture the SQL texts executed through ``engine`` (issue #71).
+
+    The SQL-text sibling of ``statement_counter`` (same
+    ``before_cursor_execute`` hook, statements instead of a count): a test
+    asserts on the shape of the compiled SQL — e.g. the bare ``is_current``
+    column, whose partial index predicate PostgreSQL proves, versus the
+    ``IS true``/``IS false`` rendering that hides the predicate from the
+    planner — the invariant the listing and the demotion writes pin.
+
+    Only cursor statements are captured: connection checkouts, rollbacks
+    and session-level BEGIN/COMMIT never pass through
+    ``before_cursor_execute``. Seeding must happen outside the ``with``
+    window (the seeder runs its own engine anyway) so only the operation
+    under test is inside it.
+    """
+
+    capture = StatementCapture()
+
+    def _record(
+        conn: Connection,
+        cursor: DBAPICursor,
+        statement: str,
+        parameters: object,
+        context: ExecutionContext,
+        executemany: bool,
+    ) -> None:
+        capture.statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _record)
+    try:
+        yield capture
+    finally:
+        event.remove(engine, "before_cursor_execute", _record)

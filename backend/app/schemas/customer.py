@@ -10,7 +10,11 @@ the complete history contract ``GET /predictions?customer_id_ext=...``
 ``GET /actions?customer_id_ext=...`` (issue #19) the same way.
 
 No internal UUID appears in these contracts (owner decision P4):
-customers are addressed by the unique ``customer_id_ext`` everywhere.
+customers are addressed by the unique ``customer_id_ext`` everywhere —
+with one ratified exception: the ``actions`` section reuses
+``RetentionActionSummary`` verbatim (owner decision D9), which exposes
+the action/prediction/customer internal ids that ``GET /actions``
+already serves; no separate action DTO was introduced for the view.
 """
 
 from __future__ import annotations

@@ -19,7 +19,7 @@ from __future__ import annotations
 import uuid
 from typing import Literal, NamedTuple
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, func, not_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
@@ -121,7 +121,20 @@ def list_predictions(
     elif has_outcome is False:
         stmt = stmt.where(ChurnPrediction.actual_churn.is_(None))
     if is_current is not None:
-        stmt = stmt.where(ChurnPrediction.is_current.is_(is_current))
+        # The bare boolean column, not ``is_(is_current)``: PostgreSQL proves
+        # a partial index predicate from the bare column (or ``= true``) but
+        # not from the ``IS true``/``IS false`` the ORM renders for
+        # ``.is_()`` — the same measured reasoning as the worklist read
+        # (``list_worklist`` below). Filtering semantics are identical for
+        # every value, NULL included (bare and ``not_`` exclude NULL just
+        # like ``IS true``/``IS false``). The listing is currently served by
+        # the non-partial ``ix_churn_predictions_origin_score``, so this is
+        # latent shielding and rule consistency rather than a live plan
+        # change today (issue #71).
+        if is_current is True:
+            stmt = stmt.where(ChurnPrediction.is_current)
+        else:
+            stmt = stmt.where(not_(ChurnPrediction.is_current))
     rows, total = paginate(
         session,
         stmt,

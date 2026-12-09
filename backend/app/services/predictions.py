@@ -70,7 +70,11 @@ def record_prediction(
             .where(
                 ChurnPrediction.customer_id == customer_id,
                 ChurnPrediction.data_origin == data_origin,
-                ChurnPrediction.is_current.is_(True),
+                # Bare current column, not ``is_(True)``: the partial unique
+                # index ``uq_churn_predictions_current`` — the arbiter of the
+                # activation race (ADR-0014) — is provable from the bare
+                # column only. Identical semantics, NULL included (issue #71).
+                ChurnPrediction.is_current,
             )
             .values(is_current=False)
         )

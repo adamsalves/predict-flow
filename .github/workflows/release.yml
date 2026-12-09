@@ -33,6 +33,13 @@ jobs:
       # (limitação documentada do token), então o release dispara os checks
       # required ele próprio; sem isso o merge nunca fica liberado.
       actions: write
+      # Pré-poll do statusCheckRollup e `gh pr checks --watch` (#90): ambos
+      # fazem uma única query GraphQL ao rollup, e ela exige leitura de check
+      # runs e de commit statuses. Especificar o permissions block zera o que
+      # não está listado — sem estas duas, a consulta falha com "Resource not
+      # accessible by integration" e o pré-poll degrada para timeout de 5 min.
+      checks: read
+      statuses: read
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: v${{ inputs.version }}

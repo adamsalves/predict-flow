@@ -295,7 +295,18 @@ jobs:
             if ! out=$(gh pr merge --squash --delete-branch "$PR_URL" 2>&1); then
               echo "Merge recusado; aguardando recompute do mergeable..."
               sleep 15
+              continue
             fi
+            # Re-read right after an exit-0 merge: a merge that succeeds on the
+            # last attempt would otherwise end the loop without a state check
+            # (the top-of-iteration read never runs again) and be reported as a
+            # failure even though it happened (review of PR #91, finding 2).
+            state=$(gh pr view "$PR_URL" --json state -q .state 2>/dev/null || true)
+            if [ "$state" = "MERGED" ]; then
+              merged=1
+              break
+            fi
+            sleep 15
           done
           [ "$merged" = 1 ] || { echo "::error::Merge do PR do changelog não confirmado após 5 tentativas${out:+ — última saída: $out}"; exit 1; }
 

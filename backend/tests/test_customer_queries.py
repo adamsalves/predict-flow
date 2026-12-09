@@ -359,6 +359,36 @@ def test_list_customers_risk_band_matches_any_current_origin(
     assert "pf-band-none" not in {item.customer_id_ext for item in plain}
 
 
+def test_list_customers_combines_search_and_risk_band(
+    db_session: Session,
+) -> None:
+    # Filters compose: neither the prefix nor the band may be dropped by
+    # the other. Each filter alone matches a different, larger set, so a
+    # combined total of 1 pins the composition (not a substitution).
+    high = register_customer(db_session, "pf-comb-h")
+    _record(db_session, high.id, risk_band="high", marker=3.1)
+    low = register_customer(db_session, "pf-comb-l")
+    _record(db_session, low.id, risk_band="low", marker=3.2)
+    other = register_customer(db_session, "pf-other-h")
+    _record(db_session, other.id, risk_band="high", marker=3.3)
+    combined, total = list_customers(
+        db_session,
+        params=PageParams(limit=10),
+        customer_id_ext="pf-comb",
+        risk_band="high",
+    )
+    assert total == 1
+    assert [item.customer_id_ext for item in combined] == ["pf-comb-h"]
+    _, total_search = list_customers(
+        db_session, params=PageParams(limit=10), customer_id_ext="pf-comb"
+    )
+    assert total_search == 2
+    _, total_band = list_customers(
+        db_session, params=PageParams(limit=10), risk_band="high"
+    )
+    assert total_band == 2
+
+
 def test_list_customers_item_lists_one_entry_per_origin(
     db_session: Session,
 ) -> None:
@@ -471,6 +501,19 @@ def test_get_customer_detail_matches_trimmed_identity_exactly(
     register_customer(db_session, "pf-trim-me-x")  # must NOT be matched
     detail = _detail(db_session, "  pf-trim-me  ")
     assert detail.customer_id_ext == "pf-trim-me"
+
+
+def test_get_customer_detail_identity_is_case_sensitive(
+    db_session: Session,
+) -> None:
+    # The external identity is case-sensitive: the UNIQUE constraint stores
+    # both casings as distinct rows, so only the exact casing may resolve
+    # the 360 view. The list search is the fuzzy entry point; the detail
+    # lookup is the exact one — a case-insensitive lookup would return an
+    # arbitrary row between two case variants.
+    register_customer(db_session, "PF-CASE-1")
+    with pytest.raises(CustomerNotFoundError):
+        _detail(db_session, "pf-case-1")
 
 
 def test_get_customer_detail_all_sections_optional(db_session: Session) -> None:

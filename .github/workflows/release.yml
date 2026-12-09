@@ -262,16 +262,23 @@ jobs:
           # alguns segundos. Esperar os dois contextos obrigatórios existirem
           # antes do --watch (até 5 min).
           ready=0
+          poll_err=""
           for _ in $(seq 1 60); do
-            names=$(gh pr view "$PR_URL" --json statusCheckRollup \
-              -q '.statusCheckRollup[] | .name // .context' 2>/dev/null || true)
-            if grep -qx backend <<< "$names" && grep -qx process-lints <<< "$names"; then
-              ready=1
-              break
+            if names=$(gh pr view "$PR_URL" --json statusCheckRollup \
+              -q '.statusCheckRollup[] | .name // .context' 2>&1); then
+              if grep -qx backend <<< "$names" && grep -qx process-lints <<< "$names"; then
+                ready=1
+                break
+              fi
+            else
+              # Keep the last failure visible: the swallowed stderr once turned
+              # a permission error into a misleading 5-minute timeout
+              # (review of PR #91, suggestion 3).
+              poll_err=$(tail -n1 <<< "$names")
             fi
             sleep 5
           done
-          [ "$ready" = 1 ] || { echo "::error::Checks do PR do changelog não registraram no head SHA em 5 min"; exit 1; }
+          [ "$ready" = 1 ] || { echo "::error::Checks do PR do changelog não registraram no head SHA em 5 min${poll_err:+ — última consulta: $poll_err}"; exit 1; }
 
           # Bloqueia até todos os checks terminarem: exit 0 com todos verdes;
           # qualquer outro código indica falha/pendente — aborta fail-closed.

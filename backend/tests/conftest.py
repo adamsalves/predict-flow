@@ -16,6 +16,7 @@ publishes, serving verifies.
 import shutil
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -27,7 +28,9 @@ from alembic import command
 from alembic.config import Config as AlembicConfig
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Connection, ExecutionContext
+from sqlalchemy.engine.interfaces import DBAPICursor
 from sqlalchemy.engine.url import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -357,3 +360,48 @@ def seeder(migrated_db_url: str) -> Iterator[PredictionSeeder]:
     seeder = PredictionSeeder(migrated_db_url)
     yield seeder
     seeder.cleanup()
+
+
+class StatementCounter:
+    """The statement count accumulated by ``statement_counter`` (issue #24)."""
+
+    def __init__(self) -> None:
+        self.statements = 0
+
+
+@contextmanager
+def statement_counter(engine: sa.Engine) -> Iterator[StatementCounter]:
+    """Count the SQL statements executed through ``engine`` (issue #24, D12).
+
+    The first N+1 instrument of the codebase: it listens on the
+    ``before_cursor_execute`` event and counts every statement the engine
+    runs, so a test can prove a fixed statement cost independent of row
+    volume (the listing costs exactly three statements and the 360 view
+    exactly six — the contracts ``app.services.customer_queries``
+    documents and the HTTP tests pin).
+
+    Only cursor statements are counted: connection checkouts, rollbacks
+    and the session-level BEGIN/COMMIT never pass through
+    ``before_cursor_execute``, so the number is statements, not
+    connections. Seeding must happen outside the ``with`` window (the
+    seeder runs its own engine anyway) so only the operation under test
+    is inside it.
+    """
+
+    counter = StatementCounter()
+
+    def _increment(
+        conn: Connection,
+        cursor: DBAPICursor,
+        statement: str,
+        parameters: object,
+        context: ExecutionContext,
+        executemany: bool,
+    ) -> None:
+        counter.statements += 1
+
+    event.listen(engine, "before_cursor_execute", _increment)
+    try:
+        yield counter
+    finally:
+        event.remove(engine, "before_cursor_execute", _increment)

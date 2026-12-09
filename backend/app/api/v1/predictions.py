@@ -18,12 +18,11 @@ from app.api.idempotency import IdempotencyKey
 from app.api.pagination import page_params
 from app.core.config import get_settings
 from app.db.session import get_session
-from app.models import ChurnPrediction, Customer, DataOrigin
+from app.models import Customer, DataOrigin
 from app.schemas.errors import ErrorResponse
 from app.schemas.outcome import OutcomePatchRequest
 from app.schemas.pagination import MAX_PAGE_SIZE, Page, PageParams
 from app.schemas.prediction import (
-    OutcomeState,
     PredictionSummary,
     PredictRequest,
     PredictResponse,
@@ -88,36 +87,6 @@ def create_prediction(
     return result
 
 
-def _summary_from_row(
-    row: ChurnPrediction, customer_id_ext: str | None
-) -> PredictionSummary:
-    """Project the persisted row to the API contract shared by the outcome
-    patch and the list endpoint (issue #10). The caller resolves
-    ``customer_id_ext`` — one lookup for the patch, a batched identity map
-    for the listing (no per-row query)."""
-    return PredictionSummary(
-        prediction_id=row.id,
-        customer_id_ext=customer_id_ext,
-        model_version=row.model_version,
-        data_origin=row.data_origin,
-        score_at=row.score_at,
-        churn_probability=row.churn_probability,
-        decision_threshold=row.decision_threshold,
-        risk_band=row.risk_band,
-        is_current=row.is_current,
-        outcome=OutcomeState(
-            actual_churn=row.actual_churn,
-            outcome_origin=row.outcome_origin,
-            outcome_recorded_by=row.outcome_recorded_by,
-            outcome_observed_at=row.outcome_observed_at,
-            outcome_recorded_at=row.outcome_recorded_at,
-            outcome_updated_at=row.outcome_updated_at,
-            censored_at=row.censored_at,
-            outcome_version=row.outcome_version,
-        ),
-    )
-
-
 @router.patch(
     "/predictions/{prediction_id}/outcome",
     response_model=PredictionSummary,
@@ -159,7 +128,7 @@ def update_outcome(
     ext: str | None = None
     if row.customer_id is not None:
         ext = session.get_one(Customer, row.customer_id).customer_id_ext
-    return _summary_from_row(row, ext)
+    return prediction_queries.summary_from_row(row, ext)
 
 
 @router.get("/predictions", response_model=Page[PredictionSummary])
@@ -190,7 +159,7 @@ def list_predictions(
         is_current=is_current,
     )
     items = [
-        _summary_from_row(
+        prediction_queries.summary_from_row(
             row,
             identities.get(row.customer_id) if row.customer_id is not None else None,
         )
@@ -248,7 +217,7 @@ def get_worklist(
     items: list[WorklistItem] = []
     for entry in entries:
         row = entry.prediction
-        summary = _summary_from_row(
+        summary = prediction_queries.summary_from_row(
             row,
             identities.get(row.customer_id) if row.customer_id is not None else None,
         )

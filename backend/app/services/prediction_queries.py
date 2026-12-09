@@ -26,6 +26,7 @@ from sqlalchemy.sql import Select
 from app.db.pagination import paginate
 from app.models import ChurnPrediction, Customer, DataOrigin
 from app.schemas.pagination import PageParams
+from app.schemas.prediction import OutcomeState, PredictionSummary
 
 # One page costs three fixed queries (count, page, identity lookup) —
 # the identity map below replaces one lookup per row (the N+1 the list
@@ -50,6 +51,37 @@ class WorklistEntry(NamedTuple):
 
     prediction: ChurnPrediction
     monthly_exposure: float | None
+
+
+def summary_from_row(
+    row: ChurnPrediction, customer_id_ext: str | None
+) -> PredictionSummary:
+    """Project the persisted row to the API contract shared by the outcome
+    patch, the list endpoint and the customer views (issues #10 and #24).
+    The caller resolves ``customer_id_ext`` — one lookup for the patch, a
+    batched identity map for the listing, the detail's own profile (no
+    per-row query anywhere)."""
+    return PredictionSummary(
+        prediction_id=row.id,
+        customer_id_ext=customer_id_ext,
+        model_version=row.model_version,
+        data_origin=row.data_origin,
+        score_at=row.score_at,
+        churn_probability=row.churn_probability,
+        decision_threshold=row.decision_threshold,
+        risk_band=row.risk_band,
+        is_current=row.is_current,
+        outcome=OutcomeState(
+            actual_churn=row.actual_churn,
+            outcome_origin=row.outcome_origin,
+            outcome_recorded_by=row.outcome_recorded_by,
+            outcome_observed_at=row.outcome_observed_at,
+            outcome_recorded_at=row.outcome_recorded_at,
+            outcome_updated_at=row.outcome_updated_at,
+            censored_at=row.censored_at,
+            outcome_version=row.outcome_version,
+        ),
+    )
 
 
 def list_predictions(

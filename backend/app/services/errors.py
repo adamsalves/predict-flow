@@ -135,3 +135,10 @@ class ImportInvalidFileError(DomainError):
 
     status_code = 422
     code = "import_invalid_file"
+
+
+class CustomerNotFoundError(DomainError):
+    """No customer exists for the requested external id (issue #24)."""
+
+    status_code = 404
+    code = "customer_not_found"

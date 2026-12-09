@@ -616,6 +616,12 @@ def test_openapi_declares_the_customer_routes(predict_client: TestClient) -> Non
         if parameter["in"] == "query"
     }
     assert detail_query_names == {"timeline_limit", "actions_limit"}
+    detail_query_defaults: dict[str, object] = {
+        parameter["name"]: parameter["schema"]["default"]
+        for parameter in detail["parameters"]
+        if parameter["in"] == "query"
+    }
+    assert detail_query_defaults == {"timeline_limit": 10, "actions_limit": 10}
     not_found = detail["responses"]["404"]
     assert "customer_not_found" in not_found["description"]
 

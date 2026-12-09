@@ -85,7 +85,9 @@ jobs:
 
           # Issues fechadas pelos PRs squash-merged no range (via closingIssuesReferences).
           ISSUES=""
-          PRS=$(grep -oP '\(#\d+\)' /tmp/subjects.txt | grep -oP '\d+' | sort -un || true)
+          # Squash subjects may carry the issue number before the PR number ("fix: x (#76) (#77)");
+          # only the trailing "(#N)" is the PR — the GraphQL pullRequest(number:) lookup fails on issues.
+          PRS=$(grep -oP '\(#\d+\)$' /tmp/subjects.txt | grep -oP '\d+' | sort -un || true)
           if [ -n "$PRS" ]; then
             for pr in $PRS; do
               # Aspas simples são obrigatórias: $owner/$repo/$n são literais para

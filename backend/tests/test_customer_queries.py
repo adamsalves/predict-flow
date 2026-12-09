@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timedelta
 
 import pytest
+import sqlalchemy as sa
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -516,9 +517,7 @@ def test_get_customer_detail_timeline_is_bounded_and_ordered(
     ]
     # Every entry is projected with the customer's external identity —
     # never an anonymous one.
-    assert all(
-        entry.customer_id_ext == "pf-timeline-vol" for entry in detail.timeline
-    )
+    assert all(entry.customer_id_ext == "pf-timeline-vol" for entry in detail.timeline)
     assert [(entry.data_origin, entry.score_at) for entry in detail.timeline] == [
         (row.data_origin, row.score_at) for row in expected_page
     ]
@@ -560,9 +559,31 @@ def test_get_customer_detail_actions_bounded_and_newest_first(
             marker=5.1 + index,
         )
         _action(db_session, prediction.id, key=f"pf-actions-key-{index}")
+    # Clock control: the seeding services commit inside the outer test
+    # transaction, so ``now()`` (the transaction timestamp) is ONE shared
+    # instant for every seed — but production commits are distinct
+    # transactions with distinct instants, and the created_at DESC
+    # ordering must be exercised against distinct instants to mean
+    # anything at all. The UPDATEs below stamp known, distinct moments;
+    # ids, decisions and states stay exactly as the services wrote them.
+    action_ids = list(
+        db_session.scalars(
+            select(RetentionAction.id).where(RetentionAction.customer_id == customer.id)
+        ).all()
+    )
+    assert len(action_ids) == 3
+    for index, action_id in enumerate(action_ids):
+        db_session.execute(
+            sa.update(RetentionAction)
+            .where(RetentionAction.id == action_id)
+            .values(created_at=SCORE_BASE - timedelta(minutes=index))
+        )
+    db_session.commit()
     stored = list(
         db_session.scalars(
-            select(RetentionAction).where(RetentionAction.customer_id == customer.id)
+            select(RetentionAction)
+            .where(RetentionAction.customer_id == customer.id)
+            .execution_options(populate_existing=True)
         ).all()
     )
     assert len(stored) == 3

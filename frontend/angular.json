@@ -75,7 +75,19 @@
           "defaultConfiguration": "development"
         },
         "test": {
-          "builder": "@angular/build:unit-test"
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "coverage": true,
+            // Gate lives in the config, not in CI (D11): thresholds fixed at
+            // the measured baseline of the delivered suite — 100% in every
+            // dimension (13 files fully covered). New code must ship tested.
+            "coverageThresholds": {
+              "statements": 100,
+              "branches": 100,
+              "functions": 100,
+              "lines": 100
+            }
+          }
         },
         "lint": {
           "builder": "@angular-eslint/builder:lint",

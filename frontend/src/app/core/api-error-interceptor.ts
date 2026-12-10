@@ -1,5 +1,5 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
-import { catchError } from 'rxjs';
+import { catchError, throwError } from 'rxjs';
 
 import { ApiError } from './api-error';
 
@@ -52,6 +52,6 @@ export const apiErrorInterceptor: HttpInterceptorFn = (req, next) =>
       }
       // Client-side failures keep their identity: only transport errors are
       // normalized here.
-      throw error;
+      return throwError(() => error);
     }),
   );

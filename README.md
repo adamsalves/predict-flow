@@ -109,7 +109,7 @@ O contrato da API é exportado do app FastAPI para `frontend/openapi.json` e os 
 bash scripts/update_openapi_types.sh   # exporta a dump + roda o codegen (mesmo PR da mudança)
 ```
 
-Quatro gates travam a cadeia (CI e `scripts/check_gates.sh` local):
+Cinco gates travam a cadeia (CI e `scripts/check_gates.sh` local):
 
 | Gate | Onde | O que pega |
 |---|---|---|
@@ -117,6 +117,7 @@ Quatro gates travam a cadeia (CI e `scripts/check_gates.sh` local):
 | `scripts/check_openapi_codegen.sh` | job `frontend` | types commitados ≠ codegen sobre a dump (byte a byte) |
 | oasdiff 1.42.0 (`breaking --fail-on MISSING-VERSION-BUMP`) | job `backend` | mudança **quebrante** do contrato sem bump deliberado de `API_VERSION` |
 | `backend/tests/test_openapi_dump_contract.py` | job `backend` | dump ≠ contratos documentados (features, envelope de erro, pages, `risk_band`) |
+| `scripts/check_frontend_strict.sh` | job `frontend` | `strict: true` ausente do tsconfig (null-safety dos types gerados) |
 
 O oasdiff compara a dump do PR contra a dump da **main** (`git show origin/main:...`); enquanto a dump não existir na main (primeiro PR), a base é um documento vazio e tudo é aditivo por definição.
 

@@ -1,8 +1,9 @@
 # Frontend predict-flow-ui
 
-Workspace Angular 22 (standalone, zoneless, signals) com PrimeNG 22. Este README é
-intencionalmente curto: a fonte da verdade é o [README da raiz](../README.md)
-(quick start, portas, gates e convenções).
+Workspace Angular 21 (standalone, zoneless, signals) com PrimeNG 21 — o par MIT
+da UI (licenciamento registrado na [ADR-0020](../docs/adr/0020-par-mit-angular21-primeng21.md)).
+Este README é intencionalmente curto: a fonte da verdade é o [README da
+raiz](../README.md) (quick start, portas, gates e convenções).
 
 ## Comandos
 

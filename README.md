@@ -95,7 +95,9 @@ npm test -- --watch=false     # vitest; gate de cobertura fixado no angular.json
 npm audit --audit-level=high  # política: high/critical falham, moderates tolerados
 ```
 
-A política do `npm audit` está no 1º dia: vulnerabilidades **high/critical** falham o gate; **moderates são tolerados** e corrigidos em bumps deliberados (ex.: `typescript-eslint` 8.75.0 fechou a cadeia `minimatch` na fonte). Requisito de Node: ver `frontend/.nvmrc` (24.22.3).
+A política do `npm audit` está no 1º dia: vulnerabilidades **high/critical** falham o gate; **moderates são tolerados** e corrigidos em bumps deliberados (ex.: `typescript-eslint` 8.75.0 fechou a cadeia `minimatch` na fonte; o advisory high do `tar` na cadeia do CLI 21 fecha via `overrides`). Requisito de Node: ver `frontend/.nvmrc` (24.22.3).
+
+A stack de UI é o **par MIT Angular 21 + PrimeNG 21** ([ADR-0020](docs/adr/0020-par-mit-angular21-primeng21.md)): o PrimeNG 22 migrou para licença comercial PrimeUI (o demo mostrava o toast "Invalid PrimeUI License"); a geração 21 é MIT e a decisão volta a ser avaliada no próximo major.
 
 Contrato de estados da base (ADR-0008/0019): **erro** é normalizado na base (`ApiError` — envelope parseado estruturalmente, sem DTO manual) e **respostas obsoletas** são descartadas pelo operador do core; **loading/vazio** são convenção na base, com os componentes de apresentação chegando com as primeiras telas (#20/#25/#13). Detalhes em `frontend/src/app/core/README.md`.
 

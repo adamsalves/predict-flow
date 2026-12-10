@@ -32,6 +32,7 @@ Este diretório é a fonte da verdade das decisões arquiteturais e científicas
 | [0017](0017-procedencia-e-reprodutibilidade-de-artefatos.md) | Procedência de artefatos e reprodutibilidade de dependências | Aceito |
 | [0018](0018-contrato-estavel-de-explicacao.md) | Contrato estável de explicações entre modelos | Aceito |
 | [0019](0019-arquitetura-do-frontend.md) | Arquitetura do frontend por features e qualidade verificável | Aceito |
+| [0020](0020-par-mit-angular21-primeng21.md) | Par MIT Angular 21 + PrimeNG 21 para a biblioteca de UI | Aceito |
 
 ## Convenções
 

@@ -264,7 +264,7 @@ jobs:
           # reads at merge time. One poll replaces the old pré-poll +
           # `gh pr checks --watch` pair, which read that same blind rollup.
           HEAD_SHA=$(gh pr view "$PR_URL" --json headRefOid -q .headRefOid)
-          echo "Aguardando backend/process-lints no head SHA $HEAD_SHA"
+          echo "Aguardando backend/frontend/process-lints no head SHA $HEAD_SHA"
           ok=0
           poll_err=""
           for _ in $(seq 1 150); do
@@ -281,10 +281,10 @@ jobs:
                 | group_by(.name)
                 | map({(. [0].name): (sort_by(.started_at) | last | .conclusion // "pending")})
                 | add // {}
-                | "\(.backend // "pending")|\(.["process-lints"] // "pending")"' <<< "$report" || true)
+                | "\(.backend // "pending")|\(.["process-lints"] // "pending")|\(.frontend // "pending")"' <<< "$report" || true)
               last_verdict="$verdict"
               case "$verdict" in
-                success\|success)
+                success\|success\|success)
                   ok=1
                   break
                   ;;

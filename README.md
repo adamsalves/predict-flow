@@ -68,6 +68,39 @@ docker compose down
 
 Credenciais e portas são defaults de desenvolvimento local apenas (`127.0.0.1`), conforme ADR-0010. Para sobrescrevê-las, use variáveis de ambiente (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`) ou um `backend/.env` (ignorado pelo git).
 
+## Frontend (Angular + PrimeNG, a partir da #12)
+
+O app da demo é um Angular standalone (zoneless, vitest, ADR-0019) com PrimeNG, servido pelo compose na porta **8081** (a 8080 é reservada de outra máquina; loopback-only, ADR-0010):
+
+```bash
+docker compose up --build -d
+curl -sf http://127.0.0.1:8081            # 200, shell servido (lang="pt-BR"); o banner "Dados de demonstração" renderiza após o bootstrap (é client-rendered, sem SSR)
+curl -sf http://127.0.0.1:8081/api/v1/health/live   # 200 VIA PROXY: mesma origem do nginx
+```
+
+Para desenvolvimento iterativo, o dev server roda com o mesmo esquema de mesma origem (`proxy.conf.json` faz o proxy `/api` → `127.0.0.1:8000` — sem CORS no browser em nenhum dos caminhos):
+
+```bash
+cd frontend
+npm ci
+npm start        # ng serve em http://localhost:4200, com proxy /api
+```
+
+Qualidade do frontend (o job `frontend` da CI roda a mesma sequência; gates com Node usam o CLI local `./node_modules/.bin/ng`, não `npx`):
+
+```bash
+npm run lint                  # ESLint + regras de acessibilidade de template (WCAG 2.2 AA)
+npm run build                 # typecheck + budgets (500 kB warn / 1 MB error)
+npm test -- --watch=false     # vitest; gate de cobertura fixado no angular.json (baseline 100%)
+npm audit --audit-level=high  # política: high/critical falham, moderates tolerados
+```
+
+A política do `npm audit` está no 1º dia: vulnerabilidades **high/critical** falham o gate; **moderates são tolerados** e corrigidos em bumps deliberados (ex.: `typescript-eslint` 8.75.0 fechou a cadeia `minimatch` na fonte; o advisory high do `tar` na cadeia do CLI 21 fecha via `overrides`). Requisito de Node: ver `frontend/.nvmrc` (24.22.3).
+
+A stack de UI é o **par MIT Angular 21 + PrimeNG 21** ([ADR-0020](docs/adr/0020-par-mit-angular21-primeng21.md)): o PrimeNG 22 migrou para licença comercial PrimeUI (o demo mostrava o toast "Invalid PrimeUI License"); a geração 21 é MIT e a decisão volta a ser avaliada no próximo major.
+
+Contrato de estados da base (ADR-0008/0019): **erro** é normalizado na base (`ApiError` — envelope parseado estruturalmente, sem DTO manual) e **respostas obsoletas** são descartadas pelo operador do core; **loading/vazio** são convenção na base, com os componentes de apresentação chegando com as primeiras telas (#20/#25/#13). Detalhes em `frontend/src/app/core/README.md`.
+
 ## Banco de dados (migrações)
 
 O schema de domínio (clientes, serviços e predições — ADR-0005/0006/0015) é versionado com Alembic em `backend/alembic/`. Com o ambiente do Quickstart de pé, aplique as migrações dentro do container:
@@ -296,6 +329,8 @@ Os locks de dev e treino são instalados juntos: os testes de `training/` exigem
 
 Sem Postgres disponível, o teste de health contra DB real é pulado automaticamente; com Postgres de pé (ex.: `docker compose up -d db`), ele executa de verdade. O teste de download do dataset Telco também se auto-pula offline.
 
+O frontend tem suíte própria (vitest + jsdom, sem Chrome): `cd frontend && npm test -- --watch=false` roda os testes unitários com o gate de cobertura fixado no `angular.json` — o threshold é a **baseline medida do scaffold** (100% em statements, branches, functions e lines), então código novo sem teste falha o gate na config, não só na CI. A política de cobertura acompanha o job `frontend` da CI.
+
 ## Treino do modelo (seleção LR/RF)
 
 O treino executa a seleção disciplinada de modelo (ADR-0004): a LogisticRegression baseline e os desafiantes RandomForest são treinados no mesmo Pipeline sklearn único, com splits estratificados por target e disjuntos por cliente, e comparados somente na validação — PR-AUC como métrica primária com incerteza bootstrap, calibração (Brier) como critério complementar. Em empate prático ou derrota, o baseline é mantido. A calibração é ajustada num sub-split de calibração extraído do treino e o método escolhido na validação; o threshold operacional (provisório, F1-máx na validação) também vem da validação; o teste é avaliado uma única vez, após o congelamento (ADR-0009). O manifesto completo registra comparativo, decisão e limitações (ADR-0002, ADR-0013, ADR-0017, ADR-0018):
@@ -346,7 +381,7 @@ pre-commit install
 
 A cada commit, `ruff --fix`, `ruff format` e os hooks de higiene (trailing whitespace, newline final, YAML/JSON, arquivos grandes) rodam sobre os arquivos tocados, e o título da mensagem é validado no stage `commit-msg` (Conventional Commits, sem Node — seção [Lints de processo](#lints-de-processo)). Hooks com auto-fix **podem reescrever arquivos**: o commit falha e os arquivos saem como modificados — basta re-adicionar e commitar de novo (`git add -u`), comportamento padrão do pre-commit; estilo/formato ficam garantidos no commit, sem gate manual.
 
-Antes do push, o gate completo é um comando único da raiz, na ordem da CI — `ruff check .` → `ruff format --check .` → `mypy` → paridade → proteção de artefatos → `pytest -q` —, falhando no primeiro erro. O pytest usa o `DATABASE_URL` do ambiente (exemplo com o Postgres local de pé na porta alternativa):
+Antes do push, o gate completo é um comando único da raiz, na ordem da CI — `ruff check .` → `ruff format --check .` → `mypy` → paridade → proteção de artefatos → gates do frontend (quando a branch muda `frontend/` ou o `node_modules` já existe) → `pytest -q` —, falhando no primeiro erro. O pytest usa o `DATABASE_URL` do ambiente (exemplo com o Postgres local de pé na porta alternativa):
 
 ```bash
 DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
@@ -398,7 +433,7 @@ Convenções de código, regras de contribuição e contexto para agentes de IA 
 
 ```
 predict-flow/
-├── .github/workflows/   # CI (ruff, mypy, smoke de treino, pytest + Postgres) e release por milestone
+├── .github/workflows/   # CI (ruff, mypy, smoke de treino, pytest + Postgres, frontend) e release por milestone
 ├── backend/
 │   ├── app/
 │   │   ├── api/v1/      # rotas (health)
@@ -410,12 +445,18 @@ predict-flow/
 │   ├── tests/           # pytest do backend
 │   ├── Dockerfile
 │   └── requirements*.{in,txt}  # locks pip-tools (runtime, dev, train)
+├── frontend/            # Angular standalone + PrimeNG (issue #12)
+│   ├── src/app/core/    # infra singleton (interceptor de erro, config de API, preset de tema)
+│   ├── src/app/features/  # jornadas: worklist, customer-detail, sandbox (+ not-found)
+│   ├── src/types/       # alvo dos types gerados do OpenAPI (issue #11, ADR-0007)
+│   ├── Dockerfile       # multi-stage: node build → nginx-unprivileged (SPA + proxy /api)
+│   └── package-lock.json  # lock npm (entregável essencial)
 ├── training/            # ingestão, splits, pipeline, métricas, train CLI e seus testes
 ├── pyproject.toml       # ruff e mypy (raiz, cobre backend + training)
 ├── pytest.ini           # testpaths backend/tests + training/tests
 ├── scripts/             # checks de paridade de dependências e proteção de artefatos
 ├── docs/adr/            # decisões arquiteturais e científicas
-└── docker-compose.yml   # backend + Postgres (demo local)
+└── docker-compose.yml   # backend + Postgres + frontend (demo local)
 ```
 
 ## Roadmap
@@ -435,4 +476,3 @@ Estas etapas entram em milestones futuros e serão documentadas aqui quando exis
 
 - **Migrations (Alembic)** — a partir da #7
 - **Verificação de integridade do artefato** — a partir da #8 (usada pelo readiness na #15)
-- **Frontend** — a partir da #12

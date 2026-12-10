@@ -1,0 +1,23 @@
+<a class="app-skip-link" href="#main-content">Ir para o conteúdo principal</a>
+
+<header class="app-header">
+  <p class="app-demo-banner" role="status">
+    <strong>Dados de demonstração</strong>
+    <span> — ambiente local de simulação, não use dados reais.</span>
+  </p>
+  <nav class="app-nav" aria-label="Navegação principal">
+    <a class="app-brand" routerLink="/">Predict Flow</a>
+    <ul class="app-nav-links">
+      <li>
+        <a routerLink="/worklist" routerLinkActive="app-nav-active">Fila de trabalho</a>
+      </li>
+      <li>
+        <a routerLink="/sandbox" routerLinkActive="app-nav-active">Sandbox</a>
+      </li>
+    </ul>
+  </nav>
+</header>
+
+<main id="main-content" class="app-main">
+  <router-outlet />
+</main>

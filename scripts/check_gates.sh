@@ -33,4 +33,18 @@ ruff format --check .
 mypy
 python scripts/check_dependency_parity.py
 bash scripts/check_artifact_ignores.sh
+
+# Frontend gates run when the branch changes frontend/ or when the dependency
+# tree is already installed: unrelated backend-only pushes skip the npm cost,
+# a touched frontend is always gated. Mirrors the CI `frontend` job order
+# (lint -> build -> unit tests with the coverage gate from angular.json).
+if [ -n "$(git diff --name-only main...HEAD -- frontend/)" ] || [ -d frontend/node_modules ]; then
+  if [ ! -d frontend/node_modules ]; then
+    (cd frontend && npm ci)
+  fi
+  (cd frontend && npm run lint && npm run build && npm test -- --watch=false)
+else
+  echo "Frontend gates skipped: branch does not touch frontend/ and node_modules is absent."
+fi
+
 pytest -q --cov --cov-report=term

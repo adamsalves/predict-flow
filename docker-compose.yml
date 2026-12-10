@@ -35,5 +35,16 @@ services:
       db:
         condition: service_healthy
 
+  frontend:
+    build: ./frontend
+    ports:
+      # Host 8080 is occupied by another project on this machine (kind
+      # pulsarpass); the demo UI is served on 8081 and stays loopback-only
+      # (ADR-0010: demo local, never exposed).
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      backend:
+        condition: service_started
+
 volumes:
   pgdata:

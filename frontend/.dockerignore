@@ -1,0 +1,7 @@
+# Keeps the build context small and the bundle sources clean: the dependency
+# tree, the build output and tool caches are regenerable and never enter the
+# image (same spirit as backend/.dockerignore for ML artifacts, ADR-0017).
+node_modules/
+dist/
+.angular/
+coverage/

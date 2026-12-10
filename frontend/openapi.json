@@ -1,0 +1,3840 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "predict-flow",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/health/live": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Live",
+        "operationId": "live_api_v1_health_live_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Live Api V1 Health Live Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health/ready": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Ready",
+        "operationId": "ready_api_v1_health_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Ready Api V1 Health Ready Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/model/info": {
+      "get": {
+        "tags": [
+          "model"
+        ],
+        "summary": "Model Info",
+        "description": "Report the active model version, provenance and headline metrics.\n\nThe model is loaded once during the lifespan; a missing entry means\nthe app started without the lifespan (tests) \u2014 never a silent 200.",
+        "operationId": "model_info_api_v1_model_info_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Model not loaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/predict": {
+      "post": {
+        "tags": [
+          "predict"
+        ],
+        "summary": "Create Prediction",
+        "description": "Score one contract-shaped input row, persist and explain it.\n\nA repeated call with the same key and an equivalent payload replays\nthe recorded result (200) without duplicating history; the same key\nwith a different payload is a conflict (409). A fresh prediction is\n201.",
+        "operationId": "create_prediction_api_v1_predict_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Client-generated key for safe retries",
+              "title": "Idempotency-Key"
+            },
+            "description": "Client-generated key for safe retries"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PredictRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Idempotent replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Key reused with a different payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Inference concurrency limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Model or concurrency gate not loaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/predictions/{prediction_id}/outcome": {
+      "patch": {
+        "tags": [
+          "predict"
+        ],
+        "summary": "Update Outcome",
+        "description": "Record or correct an outcome idempotently (issue #10, ADR-0014).\n\nA repeated call with the same key, target and equivalent payload\nreplays the stored state (200) without re-executing the update; the\nsame key against another prediction or with a different payload\nconflicts (409). Domain failures \u2014 unknown prediction, stale version,\nimmature prospective negative \u2014 map to the envelope by the global\nhandlers; the route stays thin.",
+        "operationId": "update_outcome_api_v1_predictions__prediction_id__outcome_patch",
+        "parameters": [
+          {
+            "name": "prediction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Prediction Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Client-generated key for safe retries",
+              "title": "Idempotency-Key"
+            },
+            "description": "Client-generated key for safe retries"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutcomePatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictionSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown prediction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency key reused with a different payload/target, stale expected_version, or immature prospective negative",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/predictions": {
+      "get": {
+        "tags": [
+          "predict"
+        ],
+        "summary": "List Predictions",
+        "description": "List predictions in stable reverse-chronological order (issue #10, D7).\n\nThe origin defaults to ``prospective`` on the server: demo/backfill\nrows are only listed when asked for explicitly, and anonymous sandbox\npredictions are never listed \u2014 the identity filter is unconditional.\nPagination follows the #40 convention: bounded limit, ``score_at\nDESC`` with the ``id`` tie-break, so pages never repeat or skip rows.",
+        "operationId": "list_predictions_api_v1_predictions_get",
+        "parameters": [
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DataOrigin",
+              "default": "prospective"
+            }
+          },
+          {
+            "name": "customer_id_ext",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id Ext"
+            }
+          },
+          {
+            "name": "model_version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version"
+            }
+          },
+          {
+            "name": "has_outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Outcome"
+            }
+          },
+          {
+            "name": "is_current",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Current"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_PredictionSummary_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/worklist": {
+      "get": {
+        "tags": [
+          "predict"
+        ],
+        "summary": "Get Worklist",
+        "description": "Rank the current customer worklist by monthly exposure (issue #18).\n\nExposure is ``churn_probability \u00d7 monthly_charges`` \u2014 the monthly bill\nthe current prediction puts at stake \u2014 ordered DESC NULLS LAST with\nthe ``id`` tie-break: the exact expression the exposure index stores,\nso ranking and served value cannot drift. The queue is one origin\n(default ``prospective``), identified and current only: anonymous\nsandbox rows and superseded predictions never appear. The page size\ndefaults to ``WORKLIST_CAPACITY`` and may exceed the #40 page bound by\nconfiguration; an explicit ``limit`` obeys it (1\u2013100). Target\nlimitations and the scope note mirror POST /predict (ADR-0009): the\nexposure ranks a probability of a historical label against a recorded\nbill \u2014 a contact priority, never a live churn forecast and never a\nclaim about money an intervention would recover.",
+        "operationId": "get_worklist_api_v1_worklist_get",
+        "parameters": [
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DataOrigin",
+              "default": "prospective"
+            }
+          },
+          {
+            "name": "risk_band",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "high",
+                    "low"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Risk Band"
+            }
+          },
+          {
+            "name": "model_version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 100,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorklistResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Model not loaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/actions": {
+      "post": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Create Action",
+        "description": "Record one retention decision against a prediction (issue #19).\n\nExecutable decisions (direct/accepted/adjusted) carry ``action_type``\nand ``owner``, start ``planned`` and answer 201; ``rejected`` and\n``manual_review`` decisions store no action at all. A repeated call\nwith the same key and an equivalent payload replays the action's\nCURRENT stored state \u2014 never a snapshot of the first answer \u2014 with\n200 (ADR-0014); the same key with a divergent payload conflicts\n(409). Domain failures map to the envelope by the global handlers.",
+        "operationId": "create_action_api_v1_actions_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Client-generated key for safe retries",
+              "title": "Idempotency-Key"
+            },
+            "description": "Client-generated key for safe retries"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionActionCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionActionDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Idempotent replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionActionDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Anonymous prediction (prediction_not_actionable) or an audit snapshot over the history payload limit (action_payload_too_large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown prediction (prediction_not_found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency key reused with a different payload (idempotency_conflict), or the loser of the concurrent first write (concurrency_conflict)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "List Actions",
+        "description": "List retention actions, newest first (issue #19).\n\nUnlike the prediction listing there is NO origin default: an absent\n``data_origin`` lists actions across every origin, because a decision\nis work either way. ``customer_id_ext`` resolves through the\ncustomers table \u2014 an unknown identity yields an empty page, not an\nerror, like every other list of the API. Pagination follows the #40\nconvention: bounded limit and ``created_at DESC`` with the ``id``\ntie-break, so pages never repeat or skip rows.",
+        "operationId": "list_actions_api_v1_actions_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ActionStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "action_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ActionType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action Type"
+            }
+          },
+          {
+            "name": "decision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ActionDecision"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decision"
+            }
+          },
+          {
+            "name": "prediction_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prediction Id"
+            }
+          },
+          {
+            "name": "customer_id_ext",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id Ext"
+            }
+          },
+          {
+            "name": "data_origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DataOrigin"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Origin"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RetentionActionSummary_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/actions/{action_id}": {
+      "patch": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Update Action",
+        "description": "Update one action idempotently with optimistic concurrency (issue #19).\n\nA patch is always answered with 200: the effective update, a no-op\npatch (version-checked and key-registered, but bumping nothing) and\nan idempotent replay that re-reads the CURRENT stored state. Domain\nfailures \u2014 unknown action, stale version, frozen fields \u2014 map to the\nenvelope by the global handlers; the route stays thin.",
+        "operationId": "update_action_api_v1_actions__action_id__patch",
+        "parameters": [
+          {
+            "name": "action_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Action Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Client-generated key for safe retries",
+              "title": "Idempotency-Key"
+            },
+            "description": "Client-generated key for safe retries"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionActionPatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionActionDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Audit snapshot over the history payload limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown action (action_not_found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency key reused with a different payload/target (idempotency_conflict), a stale expected_version (concurrency_conflict), or a frozen action (action_not_editable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Get Action",
+        "description": "One action's current state plus its history, oldest first (issue #19).\n\nRoute order (D10): the literal report path\n``GET /actions/outcomes-report`` is declared BEFORE this\n``{action_id}`` route in the file \u2014 a literal path always wins over\nthe path parameter, so the report answers the literal path directly\nand only UUID paths reach this handler (proved by a test that gets\n200 with the report name, never the 422 of the UUID fallback).",
+        "operationId": "get_action_api_v1_actions__action_id__get",
+        "parameters": [
+          {
+            "name": "action_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Action Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionActionDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown action (action_not_found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/actions/outcomes-report": {
+      "get": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Get Outcomes Report",
+        "description": "Observed outcomes aggregated by action type (issue #19, C4/C5).\n\nDescriptive counts over the executed (``done``) actions of one data\norigin, with the selection context of the whole origin-filtered\npopulation and the standing caveat notes (selection, maturity,\nuncertainty, non-causality \u2014 ADR-0011): the numbers describe what\nhappened, never the effect, efficacy or ROI of an action. The origin\ndefaults to ``prospective`` on the server, like the prediction\nlisting; an empty population is a valid 200 report with zero rows,\nso no 404 is declared, and no route here needs the model, so no 503\neither \u2014 only the common {422, 500} responses apply. Read-only: no\nidempotency key and no pagination.",
+        "operationId": "get_outcomes_report_api_v1_actions_outcomes_report_get",
+        "parameters": [
+          {
+            "name": "data_origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DataOrigin",
+              "default": "prospective"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionActionOutcomesReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/customers/import": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Import Customers",
+        "description": "Import customers from one CSV upload, idempotently (issue #22).\n\nThe file IS the payload: the ``Idempotency-Key`` binds to the\nSHA-256 of the uploaded bytes, so a repeated call with the same key\nand file replays the persisted report (200) without reprocessing or\nduplicating history; the same key with a different file conflicts\n(409 ``idempotency_conflict``); a second call while the same key is\nstill in flight conflicts (409 ``concurrency_conflict``). A fresh\nimport is 201 and answers the report validated from the persisted\nJSONB, so its own retry is byte-identical.\n\n``dry_run`` is required (explicit intent \u2014 a casual POST without the\nflag never writes by accident): it validates the whole file against\nthe current state and reports what would happen with zero writes \u2014\nnot even a registry row \u2014 so it is always 200 and repeatable.\n\nThe caps are two: ``IMPORT_MAX_BYTES`` on the raw upload (413,\nenforced by the edge middleware before the body is read) and\n``IMPORT_MAX_ROWS`` on the data rows (422\n``import_too_many_rows``). A structurally invalid file \u2014\nundecodable, headerless, unknown column, empty \u2014 is 422\n``import_invalid_file``; per-line defects are reported in the\nresponse, never written. Rows are written in chunk transactions and\na crashed attempt resumes on the next identical call. ``author`` is\noptional (default ``csv-import``), trimmed, 1\u2013100 characters, and\nnever part of any identity. ``dry_run``/``author`` are form fields,\nnever query parameters \u2014 the envelope is multipart/form-data.\n\nData origin is fixed to ``demo_import`` and every snapshot follows\nthe ``feature_snapshot`` service convention, so a later scoring\nbatch (issue #18) can score what this import landed.",
+        "operationId": "import_customers_api_v1_customers_import_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Client-generated key for safe retries",
+              "title": "Idempotency-Key"
+            },
+            "description": "Client-generated key for safe retries"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_customers_api_v1_customers_import_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation, IMPORT_MAX_ROWS exceeded (import_too_many_rows) or structurally invalid file (import_invalid_file)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Idempotent replay or dry run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed multipart envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Key reused with a different file (idempotency_conflict) or another import in flight for the same key (concurrency_conflict)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Upload exceeds IMPORT_MAX_BYTES (payload_too_large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/customers": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "List Customers",
+        "description": "List customers with their current predictions (issue #24).\n\nThe read side of the customer registry: one page ordered by\n``customer_id_ext`` ASC with the defensive ``id`` tie-break of the\n#40 pagination convention (the external id is already unique), so\npages never repeat or skip rows. The cost is exactly three\nstatements whatever the page size \u2014 count, page and one batch of\ncurrent predictions for the page \u2014 the fixed contract the N+1\ninstrument of the HTTP tests pins, so the payload never scales\nqueries with rows (D11).\n\n``customer_id_ext`` searches by case-insensitive prefix (D3): the\ninput is trimmed and its wildcards (``\\``, ``%``, ``_``) are escaped\nin the service, so the term always means \"starts with the literal\ntext\" \u2014 never a pattern. ``risk_band`` (D4, the same narrow Literal\nas the worklist) matches the customer whose ANY current prediction \u2014\none per origin, ADR-0015 \u2014 carries the band, so a customer without\npredictions never matches. Every item carries\n``current_predictions`` with one ``PredictionSummary`` per origin;\nan empty list is the common demo case (identified customers that\nnever scored), an item, not an omission. The customer's internal id\nnever appears (owner decision P4): the unique external id addresses\nthe customer everywhere. Prediction internal ids ride with the\n``PredictionSummary`` reuse exactly as ``GET /predictions`` serves\nthem, and the 360 view resolves one customer's full state.\n\nRead-only: no model, no concurrency gate, so no 503 \u2014 only the\ncommon {422, 500} responses apply. Route order (D1): declared before\nthe path-parameter detail route.",
+        "operationId": "list_customers_api_v1_customers_get",
+        "parameters": [
+          {
+            "name": "customer_id_ext",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id Ext"
+            }
+          },
+          {
+            "name": "risk_band",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "high",
+                    "low"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Risk Band"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_CustomerSummary_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/customers/{customer_id_ext}": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Get Customer Detail",
+        "description": "Return the 360 view of one customer in a single request (issue #24).\n\nFive sections in one request (D6): profile, current service\nsnapshots (only the ``valid_to IS NULL`` rows, per origin \u2014\nADR-0015), the customer's current predictions (one per origin, each\nwith its ``OutcomeState``), the timeline and the actions. The\nidentity is matched EXACTLY after trimming \u2014 unlike the fuzzy prefix\nsearch of the listing, the detail lookup is the exact one: a\ncase-insensitive lookup would return an arbitrary row between two\ncase variants of the external id.\n\n``timeline`` is the recent bounded window (D7): ``timeline_limit``\ncaps the page (default 10, at most 50 \u2014 the range is validated in\nthe annotation)\nand ``timeline_total`` reports the complete-history size, whose full\npagination contract is ``GET /api/v1/predictions?customer_id_ext=``\n(issue #10, D8). ``actions`` is bounded the same way (D9, the\n``RetentionActionSummary`` reuse ratified by the owner): the total\nlives in ``GET /api/v1/actions?customer_id_ext=`` (issue #19) and an\nempty list is the honest \"no actions yet\".\n\nAn unknown customer maps to the declared 404 ``customer_not_found``\n(D10) by the global error handlers \u2014 the route never catches or\nraises HTTP itself. The cost is exactly six statements whatever the\nvolumes \u2014 profile, snapshots, timeline count, timeline page,\nactions, current predictions \u2014 the fixed contract the N+1 instrument\nof the HTTP tests pins. Read-only: no model, no concurrency gate, so\nno 503.",
+        "operationId": "get_customer_detail_api_v1_customers__customer_id_ext__get",
+        "parameters": [
+          {
+            "name": "customer_id_ext",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Customer Id Ext"
+            }
+          },
+          {
+            "name": "timeline_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 10,
+              "title": "Timeline Limit"
+            }
+          },
+          {
+            "name": "actions_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 10,
+              "title": "Actions Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown customer (customer_not_found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ActionDecision": {
+        "type": "string",
+        "enum": [
+          "direct",
+          "accepted",
+          "adjusted",
+          "rejected",
+          "manual_review"
+        ],
+        "title": "ActionDecision",
+        "description": "What the analyst decided from the suggestion (issue #19)."
+      },
+      "ActionEventResponse": {
+        "properties": {
+          "event_type": {
+            "$ref": "#/components/schemas/ActionEventType"
+          },
+          "payload": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Payload"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_type",
+          "payload",
+          "actor",
+          "created_at"
+        ],
+        "title": "ActionEventResponse",
+        "description": "One append-only history event of an action (issue #19, ADR-0014 L19).\n\n``payload`` is the audited snapshot the service wrote: the initial\nvalues for ``created``, the from/to pairs for ``updated`` and the\nstatus move plus reason for ``status_changed``."
+      },
+      "ActionEventType": {
+        "type": "string",
+        "enum": [
+          "created",
+          "updated",
+          "status_changed"
+        ],
+        "title": "ActionEventType",
+        "description": "Event kinds of the append-only history (issue #19)."
+      },
+      "ActionStatus": {
+        "type": "string",
+        "enum": [
+          "planned",
+          "done",
+          "cancelled",
+          "failed"
+        ],
+        "title": "ActionStatus",
+        "description": "Lifecycle of an executable action (issue #19)."
+      },
+      "ActionType": {
+        "type": "string",
+        "enum": [
+          "call",
+          "email",
+          "offer_discount",
+          "plan_change"
+        ],
+        "title": "ActionType",
+        "description": "Concrete retention action a prediction can receive (issue #19)."
+      },
+      "AuthorName": {
+        "type": "string",
+        "maxLength": 128,
+        "minLength": 1
+      },
+      "Body_import_customers_api_v1_customers_import_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "CSV upload: customerID column plus the 19 contract features"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "description": "Validate and report without writing anything"
+          },
+          "author": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Author",
+            "default": "csv-import"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "dry_run"
+        ],
+        "title": "Body_import_customers_api_v1_customers_import_post"
+      },
+      "CustomerDetail": {
+        "properties": {
+          "customer_id_ext": {
+            "type": "string",
+            "title": "Customer Id Ext"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerServiceSnapshot"
+            },
+            "type": "array",
+            "title": "Services"
+          },
+          "current_predictions": {
+            "items": {
+              "$ref": "#/components/schemas/PredictionSummary"
+            },
+            "type": "array",
+            "title": "Current Predictions"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerTimelineEntry"
+            },
+            "type": "array",
+            "title": "Timeline"
+          },
+          "timeline_total": {
+            "type": "integer",
+            "title": "Timeline Total"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/RetentionActionSummary"
+            },
+            "type": "array",
+            "title": "Actions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "customer_id_ext",
+          "created_at",
+          "services",
+          "current_predictions",
+          "timeline",
+          "timeline_total",
+          "actions"
+        ],
+        "title": "CustomerDetail",
+        "description": "The 360 view of one customer in a single request (issue #24).\n\n``timeline`` is the recent, bounded window (the caller states the\nlimit); ``timeline_total`` is the size of the complete history, which\nstays paginated by its own contract. ``actions`` is optional and\nbounded the same way. The ``OutcomeState`` inside every prediction\nkeeps origin and maturity explicit (ADR-0006/ADR-0005), so\nsimulated, replay and prospective labelling never blur."
+      },
+      "CustomerServiceSnapshot": {
+        "properties": {
+          "data_origin": {
+            "$ref": "#/components/schemas/DataOrigin"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Valid From"
+          },
+          "attributes": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Attributes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data_origin",
+          "valid_from",
+          "attributes"
+        ],
+        "title": "CustomerServiceSnapshot",
+        "description": "One current service snapshot of a customer (issue #24, ADR-0015).\n\nOnly the CURRENT row of each (customer, origin, service type)\nappears (``valid_to IS NULL``): the state that fed older predictions\nstays closed behind ``valid_to`` and is not served here. The shape\nmirrors the serving feature contract (ADR-0013): the 19 stored\nfeatures as ``str``/``int``/``float`` (or ``None``) \u2014 the same value\nkinds ``_upsert_service_snapshot`` writes."
+      },
+      "CustomerSummary": {
+        "properties": {
+          "customer_id_ext": {
+            "type": "string",
+            "title": "Customer Id Ext"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "current_predictions": {
+            "items": {
+              "$ref": "#/components/schemas/PredictionSummary"
+            },
+            "type": "array",
+            "title": "Current Predictions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "customer_id_ext",
+          "created_at",
+          "current_predictions"
+        ],
+        "title": "CustomerSummary",
+        "description": "One listed customer: identity plus the current predictions.\n\n``current_predictions`` holds one ``PredictionSummary`` per origin\n(ADR-0015): the demo carries at most one, but the contract never\nassumes it \u2014 a multi-origin customer lists every origin explicitly.\nA customer without any prediction lists an empty list (the common\ndemo case), which is an item, not an omission."
+      },
+      "CustomerTimelineEntry": {
+        "properties": {
+          "prediction_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Prediction Id"
+          },
+          "customer_id_ext": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id Ext"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "data_origin": {
+            "$ref": "#/components/schemas/DataOrigin"
+          },
+          "score_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Score At"
+          },
+          "churn_probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Churn Probability"
+          },
+          "decision_threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Threshold"
+          },
+          "risk_band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Band"
+          },
+          "is_current": {
+            "type": "boolean",
+            "title": "Is Current"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/OutcomeState"
+          },
+          "factors": {
+            "$ref": "#/components/schemas/LocalExplanation"
+          },
+          "outcome_window_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Window Start"
+          },
+          "outcome_window_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Window End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prediction_id",
+          "customer_id_ext",
+          "model_version",
+          "data_origin",
+          "score_at",
+          "churn_probability",
+          "risk_band",
+          "is_current",
+          "outcome",
+          "factors",
+          "outcome_window_start",
+          "outcome_window_end"
+        ],
+        "title": "CustomerTimelineEntry",
+        "description": "One timeline entry: the shared prediction summary plus factors.\n\n``factors`` is the stable explanation DTO (ADR-0018) rebuilt from the\npersisted JSONB. The outcome window distinguishes prospective\nlabelling (window stamped by the server, issue #10) from\n``historical_test``/``demo_backfill`` rows, which carry none."
+      },
+      "DataOrigin": {
+        "type": "string",
+        "enum": [
+          "demo_backfill",
+          "demo_import",
+          "historical_test",
+          "prospective"
+        ],
+        "title": "DataOrigin",
+        "description": "Explicit data origin (ADR-0006): never inferred, always stored.\n\n``demo_import`` marks rows written by the CSV bulk import (issue #22,\nD1): honest provenance for demo data that is neither the reconciled\nbackfill nor an observed outcome. The import never writes\n``prospective``/``historical_test`` \u2014 the service pins the value, so\na scoring batch can filter by origin without trusting the request."
+      },
+      "ErrorBody": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "request_id"
+        ],
+        "title": "ErrorBody"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Loc"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Msg"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ErrorDetail",
+        "description": "One sanitized validation failure: location, message and error type.\n\nThe offending input value and pydantic's context are deliberately\ndropped \u2014 echoing them back would leak payload data (PII) into logs\nand error responses."
+      },
+      "ErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorBody"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ErrorResponse"
+      },
+      "ExplanationFactor": {
+        "properties": {
+          "feature": {
+            "type": "string",
+            "title": "Feature",
+            "description": "Contract feature name (ADR-0013)"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "description": "Raw input value for this feature, before preprocessing"
+          },
+          "contribution": {
+            "type": "number",
+            "title": "Contribution",
+            "description": "Signed contribution in the explanation's declared unit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "feature",
+          "value",
+          "contribution"
+        ],
+        "title": "ExplanationFactor"
+      },
+      "FreeText": {
+        "type": "string",
+        "maxLength": 1000,
+        "minLength": 1
+      },
+      "ImportCounts": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "inserted": {
+            "type": "integer",
+            "title": "Inserted"
+          },
+          "updated": {
+            "type": "integer",
+            "title": "Updated"
+          },
+          "unchanged": {
+            "type": "integer",
+            "title": "Unchanged"
+          },
+          "invalid": {
+            "type": "integer",
+            "title": "Invalid"
+          },
+          "blank_skipped": {
+            "type": "integer",
+            "title": "Blank Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "inserted",
+          "updated",
+          "unchanged",
+          "invalid",
+          "blank_skipped"
+        ],
+        "title": "ImportCounts",
+        "description": "What the import did per line (issue #22, D2/D20/D23).\n\n``total = inserted + updated + unchanged + invalid`` \u2014 blank rows are\nexcluded from ``total`` and reported only in ``blank_skipped``. A\nline is ``inserted`` when its customer identity was created (and its\nsnapshot written), ``updated`` when the identity existed and the\norigin's current snapshot was created or replaced, ``unchanged`` when\nthe current snapshot was already identical (zero writes) and\n``invalid`` when validation rejected the line."
+      },
+      "ImportFieldError": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "required",
+              "type",
+              "range",
+              "vocabulary",
+              "duplicate",
+              "ragged"
+            ],
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "code"
+        ],
+        "title": "ImportFieldError",
+        "description": "One field-level failure inside a line (issue #22, D19)."
+      },
+      "ImportLineError": {
+        "properties": {
+          "line": {
+            "type": "integer",
+            "title": "Line"
+          },
+          "customer_id_ext": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id Ext"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ImportFieldError"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line",
+          "customer_id_ext",
+          "fields"
+        ],
+        "title": "ImportLineError",
+        "description": "One invalid data line of the report (issue #22, D23).\n\n``line`` is the 1-based data-row index, excluding the header and the\nblank lines (blank rows never consume a line number). ``fields``\ncarries every failing field of the line in column order; a row\nlonger than the header adds one ``ragged`` error first, anchored at\nthe row's first column (the overflow has no column name of its own)."
+      },
+      "ImportReport": {
+        "properties": {
+          "import_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Id"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          },
+          "file_sha256": {
+            "type": "string",
+            "title": "File Sha256"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/DataOrigin"
+          },
+          "author": {
+            "type": "string",
+            "title": "Author"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ImportCounts"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ImportLineError"
+            },
+            "type": "array",
+            "title": "Errors"
+          },
+          "errors_total": {
+            "type": "integer",
+            "title": "Errors Total"
+          },
+          "errors_truncated": {
+            "type": "integer",
+            "title": "Errors Truncated"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "import_id",
+          "dry_run",
+          "file_sha256",
+          "origin",
+          "author",
+          "status",
+          "counts",
+          "errors",
+          "errors_total",
+          "errors_truncated",
+          "started_at",
+          "completed_at"
+        ],
+        "title": "ImportReport",
+        "description": "The bounded answer of one import attempt (issue #22, D17/D23).\n\n``import_id``/``status`` are ``None`` for a dry run (nothing is\npersisted, not even a registry row). ``errors_total`` always equals\n``counts.invalid`` \u2014 one report entry per invalid line; both survive\ntruncation intact. ``errors_truncated`` counts the per-line entries\ndropped from the END of ``errors`` (file order preserved) to fit the\n16 KB bound, so the persisted JSONB and the response carry the same\ntruncated content and a replay is byte-identical by construction."
+      },
+      "ImportStatus": {
+        "type": "string",
+        "enum": [
+          "running",
+          "completed"
+        ],
+        "title": "ImportStatus",
+        "description": "Import lifecycle (issue #22, D3): running \u2192 completed.\n\nThere is no ``failed`` terminal state: a failed chunk rolls back its\ntransactions and the row stays ``running`` until a retry converges\n(the report is only written by the transaction that completes the\nrun)."
+      },
+      "JsonScalar": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "JsonValue": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/JsonScalar"
+          },
+          {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "array"
+          },
+          {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "LocalExplanation": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version",
+            "default": "1"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method",
+            "description": "Explanation method, e.g. linear, tree_shap"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit",
+            "description": "Contribution unit, e.g. log_odds, probability"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "base_value": {
+            "type": "number",
+            "title": "Base Value",
+            "description": "Expected model output before seeing this input"
+          },
+          "output_value": {
+            "type": "number",
+            "title": "Output Value",
+            "description": "Model output for this input (base + all contributions)"
+          },
+          "top_k": {
+            "type": "integer",
+            "title": "Top K"
+          },
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanationFactor"
+            },
+            "type": "array",
+            "title": "Factors"
+          },
+          "interpretation_note": {
+            "type": "string",
+            "title": "Interpretation Note",
+            "default": "Contributions explain this model's predictive output for this input. They are not causes of churn and do not estimate the effect of any retention action."
+          }
+        },
+        "type": "object",
+        "required": [
+          "method",
+          "unit",
+          "model_version",
+          "base_value",
+          "output_value",
+          "top_k",
+          "factors"
+        ],
+        "title": "LocalExplanation"
+      },
+      "ModelInfo": {
+        "properties": {
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "trained_at": {
+            "type": "string",
+            "title": "Trained At"
+          },
+          "git_commit": {
+            "type": "string",
+            "title": "Git Commit"
+          },
+          "artifact_sha256": {
+            "type": "string",
+            "title": "Artifact Sha256"
+          },
+          "manifest_sha256": {
+            "type": "string",
+            "title": "Manifest Sha256"
+          },
+          "published_at": {
+            "type": "string",
+            "title": "Published At"
+          },
+          "trusted_source": {
+            "type": "string",
+            "title": "Trusted Source"
+          },
+          "dataset_name": {
+            "type": "string",
+            "title": "Dataset Name"
+          },
+          "dataset_license": {
+            "type": "string",
+            "title": "Dataset License"
+          },
+          "dataset_sha256": {
+            "type": "string",
+            "title": "Dataset Sha256"
+          },
+          "target_label": {
+            "type": "string",
+            "title": "Target Label"
+          },
+          "target_limitations": {
+            "type": "string",
+            "title": "Target Limitations"
+          },
+          "feature_schema_version": {
+            "type": "string",
+            "title": "Feature Schema Version"
+          },
+          "feature_schema_sha256": {
+            "type": "string",
+            "title": "Feature Schema Sha256"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/ModelInfoFeature"
+            },
+            "type": "array",
+            "title": "Features"
+          },
+          "model_type": {
+            "type": "string",
+            "title": "Model Type"
+          },
+          "threshold_value": {
+            "type": "number",
+            "title": "Threshold Value"
+          },
+          "threshold_rule": {
+            "type": "string",
+            "title": "Threshold Rule"
+          },
+          "calibration_method": {
+            "type": "string",
+            "title": "Calibration Method"
+          },
+          "explanation_method": {
+            "type": "string",
+            "title": "Explanation Method"
+          },
+          "explanation_unit": {
+            "type": "string",
+            "title": "Explanation Unit"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/ModelInfoSplitMetrics"
+          },
+          "test_final": {
+            "$ref": "#/components/schemas/ModelInfoSplitMetrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_version",
+          "trained_at",
+          "git_commit",
+          "artifact_sha256",
+          "manifest_sha256",
+          "published_at",
+          "trusted_source",
+          "dataset_name",
+          "dataset_license",
+          "dataset_sha256",
+          "target_label",
+          "target_limitations",
+          "feature_schema_version",
+          "feature_schema_sha256",
+          "features",
+          "model_type",
+          "threshold_value",
+          "threshold_rule",
+          "calibration_method",
+          "explanation_method",
+          "explanation_unit",
+          "validation",
+          "test_final"
+        ],
+        "title": "ModelInfo"
+      },
+      "ModelInfoFeature": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "dtype": {
+            "type": "string",
+            "title": "Dtype"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "dtype",
+          "required"
+        ],
+        "title": "ModelInfoFeature"
+      },
+      "ModelInfoMetric": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "ci95": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Ci95"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "ci95"
+        ],
+        "title": "ModelInfoMetric"
+      },
+      "ModelInfoSplitMetrics": {
+        "properties": {
+          "roc_auc": {
+            "$ref": "#/components/schemas/ModelInfoMetric"
+          },
+          "pr_auc": {
+            "$ref": "#/components/schemas/ModelInfoMetric"
+          },
+          "brier": {
+            "$ref": "#/components/schemas/ModelInfoMetric"
+          },
+          "base_rate": {
+            "type": "number",
+            "title": "Base Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "roc_auc",
+          "pr_auc",
+          "brier",
+          "base_rate"
+        ],
+        "title": "ModelInfoSplitMetrics"
+      },
+      "OutcomePatchRequest": {
+        "properties": {
+          "actual_churn": {
+            "type": "boolean",
+            "title": "Actual Churn"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At",
+            "description": "Event moment with an explicit UTC offset; the Telco dataset has none"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "description": "Outcome version the patch was built from (optimistic concurrency)"
+          },
+          "recorded_by": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Recorded By"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "actual_churn",
+          "expected_version",
+          "recorded_by"
+        ],
+        "title": "OutcomePatchRequest",
+        "description": "The body of one idempotent outcome patch (issue #10, D2)."
+      },
+      "OutcomeState": {
+        "properties": {
+          "actual_churn": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Churn"
+          },
+          "outcome_origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome_recorded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Recorded By"
+          },
+          "outcome_observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Observed At"
+          },
+          "outcome_recorded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Recorded At"
+          },
+          "outcome_updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Updated At"
+          },
+          "censored_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Censored At"
+          },
+          "outcome_version": {
+            "type": "integer",
+            "title": "Outcome Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "actual_churn",
+          "outcome_origin",
+          "outcome_recorded_by",
+          "outcome_observed_at",
+          "outcome_recorded_at",
+          "outcome_updated_at",
+          "censored_at",
+          "outcome_version"
+        ],
+        "title": "OutcomeState",
+        "description": "The audited outcome of one prediction (issue #10, ADR-0005).\n\n``actual_churn`` is born null (censored, never a confirmed negative)\nand ``outcome_version`` is the handle the client reads to build the\nnext patch with its ``expected_version``."
+      },
+      "Page_CustomerSummary_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[CustomerSummary]"
+      },
+      "Page_PredictionSummary_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PredictionSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[PredictionSummary]"
+      },
+      "Page_RetentionActionSummary_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RetentionActionSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[RetentionActionSummary]"
+      },
+      "PredictRequest": {
+        "properties": {
+          "gender": {
+            "type": "string",
+            "title": "Gender"
+          },
+          "SeniorCitizen": {
+            "type": "integer",
+            "title": "Seniorcitizen"
+          },
+          "Partner": {
+            "type": "string",
+            "title": "Partner"
+          },
+          "Dependents": {
+            "type": "string",
+            "title": "Dependents"
+          },
+          "tenure": {
+            "type": "integer",
+            "title": "Tenure"
+          },
+          "PhoneService": {
+            "type": "string",
+            "title": "Phoneservice"
+          },
+          "MultipleLines": {
+            "type": "string",
+            "title": "Multiplelines"
+          },
+          "InternetService": {
+            "type": "string",
+            "title": "Internetservice"
+          },
+          "OnlineSecurity": {
+            "type": "string",
+            "title": "Onlinesecurity"
+          },
+          "OnlineBackup": {
+            "type": "string",
+            "title": "Onlinebackup"
+          },
+          "DeviceProtection": {
+            "type": "string",
+            "title": "Deviceprotection"
+          },
+          "TechSupport": {
+            "type": "string",
+            "title": "Techsupport"
+          },
+          "StreamingTV": {
+            "type": "string",
+            "title": "Streamingtv"
+          },
+          "StreamingMovies": {
+            "type": "string",
+            "title": "Streamingmovies"
+          },
+          "Contract": {
+            "type": "string",
+            "title": "Contract"
+          },
+          "PaperlessBilling": {
+            "type": "string",
+            "title": "Paperlessbilling"
+          },
+          "PaymentMethod": {
+            "type": "string",
+            "title": "Paymentmethod"
+          },
+          "MonthlyCharges": {
+            "type": "number",
+            "title": "Monthlycharges"
+          },
+          "TotalCharges": {
+            "type": "number",
+            "title": "Totalcharges"
+          },
+          "customer_id_ext": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id Ext",
+            "description": "Optional external customer id; absent = sandbox"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "gender",
+          "SeniorCitizen",
+          "Partner",
+          "Dependents",
+          "tenure",
+          "PhoneService",
+          "MultipleLines",
+          "InternetService",
+          "OnlineSecurity",
+          "OnlineBackup",
+          "DeviceProtection",
+          "TechSupport",
+          "StreamingTV",
+          "StreamingMovies",
+          "Contract",
+          "PaperlessBilling",
+          "PaymentMethod",
+          "MonthlyCharges",
+          "TotalCharges"
+        ],
+        "title": "PredictRequest",
+        "description": "One contract-shaped input row plus optional customer identity."
+      },
+      "PredictResponse": {
+        "properties": {
+          "prediction_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Prediction Id"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "score_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Score At"
+          },
+          "churn_probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Churn Probability"
+          },
+          "decision_threshold": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Decision Threshold"
+          },
+          "risk_level": {
+            "type": "string",
+            "enum": [
+              "high",
+              "low"
+            ],
+            "title": "Risk Level"
+          },
+          "target_label": {
+            "type": "string",
+            "title": "Target Label"
+          },
+          "target_limitations": {
+            "type": "string",
+            "title": "Target Limitations"
+          },
+          "feature_as_of": {
+            "type": "null",
+            "title": "Feature As Of"
+          },
+          "scope_note": {
+            "type": "string",
+            "title": "Scope Note",
+            "default": "Demo score on historical/simulated data. The underlying dataset has no observed prospective horizon: this is not a live churn forecast and must not be presented as one."
+          },
+          "explanation": {
+            "$ref": "#/components/schemas/LocalExplanation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prediction_id",
+          "model_version",
+          "score_at",
+          "churn_probability",
+          "decision_threshold",
+          "risk_level",
+          "target_label",
+          "target_limitations",
+          "explanation"
+        ],
+        "title": "PredictResponse",
+        "description": "The persisted prediction result, stable across idempotent replays."
+      },
+      "PredictionSummary": {
+        "properties": {
+          "prediction_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Prediction Id"
+          },
+          "customer_id_ext": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id Ext"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "data_origin": {
+            "$ref": "#/components/schemas/DataOrigin"
+          },
+          "score_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Score At"
+          },
+          "churn_probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Churn Probability"
+          },
+          "decision_threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Threshold"
+          },
+          "risk_band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Band"
+          },
+          "is_current": {
+            "type": "boolean",
+            "title": "Is Current"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/OutcomeState"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prediction_id",
+          "customer_id_ext",
+          "model_version",
+          "data_origin",
+          "score_at",
+          "churn_probability",
+          "risk_band",
+          "is_current",
+          "outcome"
+        ],
+        "title": "PredictionSummary",
+        "description": "One persisted prediction as served by the outcome patch and the\nlist endpoint (issue #10, D7)."
+      },
+      "RetentionActionCreateRequest": {
+        "properties": {
+          "prediction_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Prediction Id"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ActionDecision"
+          },
+          "decision_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreeText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "action_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sla_due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sla Due At",
+            "description": "Deadline with an explicit UTC offset"
+          },
+          "eligibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreeText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimated_cost": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreeText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/AuthorName"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prediction_id",
+          "decision",
+          "created_by"
+        ],
+        "title": "RetentionActionCreateRequest",
+        "description": "The body of one idempotent retention decision (issue #19).\n\nMirrors the ``retention_actions`` CHECKs: executable decisions carry\n``action_type`` + ``owner`` and are stored ``planned`` \u2014 creation\nnever accepts a status, execution closes through the PATCH instead;\n``rejected`` requires a reason; ``direct`` never cites a suggestion\nwhile ``accepted``/``adjusted`` always do; ``manual_review``/\n``rejected`` may pair a suggestion but never an action."
+      },
+      "RetentionActionDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "prediction_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Prediction Id"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Customer Id"
+          },
+          "action_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ActionDecision"
+          },
+          "decision_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Reason"
+          },
+          "suggestion_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion Source"
+          },
+          "suggested_action_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "sla_due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sla Due At"
+          },
+          "eligibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligibility"
+          },
+          "estimated_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "executed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed At"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "updated_by": {
+            "type": "string",
+            "title": "Updated By"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ActionEventResponse"
+            },
+            "type": "array",
+            "title": "Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "prediction_id",
+          "customer_id",
+          "action_type",
+          "status",
+          "decision",
+          "decision_reason",
+          "suggestion_source",
+          "suggested_action_type",
+          "owner",
+          "sla_due_at",
+          "eligibility",
+          "estimated_cost",
+          "notes",
+          "executed_at",
+          "created_by",
+          "updated_by",
+          "version",
+          "created_at",
+          "updated_at",
+          "events"
+        ],
+        "title": "RetentionActionDetail",
+        "description": "The current state plus the append-only history, oldest first."
+      },
+      "RetentionActionOutcomesNotes": {
+        "properties": {
+          "selection_note": {
+            "type": "string",
+            "title": "Selection Note",
+            "default": "Rows count retention actions with status 'done' joined to their prediction's data origin, bucketed per action type. The selection context (actions_by_status / actions_by_decision) covers the whole origin-filtered population: rejected and manual_review decisions carry no action and appear only in actions_by_decision."
+          },
+          "maturity_note": {
+            "type": "string",
+            "title": "Maturity Note",
+            "default": "A prospective 'did not churn' outcome is only written after the outcome window has fully matured (database CHECK), so not_churned never counts an observation whose window is still open; executed actions without a recorded outcome \u2014 including open windows \u2014 are reported as without_outcome."
+          },
+          "uncertainty_note": {
+            "type": "string",
+            "title": "Uncertainty Note",
+            "default": "Counts are raw and small-sample: no confidence interval, trend or significance is computed, and censored windows are common \u2014 read them as an operational overview, not as a measured rate."
+          },
+          "non_causal_note": {
+            "type": "string",
+            "title": "Non Causal Note",
+            "default": "Observed outcomes by action describe what happened, not what the action caused (ADR-0011): treated and untreated customers are not comparable \u2014 they differ in risk, eligibility and selection \u2014 so these numbers never measure effect, efficacy or ROI. Incremental retention requires a controlled comparison design, preferably randomized."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RetentionActionOutcomesNotes",
+        "description": "The standing caveats of the report (issue #19, C4/C5).\n\nFour fixed notes travel with every response \u2014 what the counts\nselect, the write-side maturity guarantee of a prospective negative,\nthe qualitative uncertainty of the numbers and the non-causal\nboundary (ADR-0011): the report informs its own limits."
+      },
+      "RetentionActionOutcomesReport": {
+        "properties": {
+          "report_name": {
+            "type": "string",
+            "title": "Report Name",
+            "default": "outcomes observados por a\u00e7\u00e3o"
+          },
+          "data_origin": {
+            "$ref": "#/components/schemas/DataOrigin"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RetentionActionOutcomesRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "actions_by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/ActionStatus"
+            },
+            "type": "object",
+            "title": "Actions By Status"
+          },
+          "actions_by_decision": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/ActionDecision"
+            },
+            "type": "object",
+            "title": "Actions By Decision"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/RetentionActionOutcomesNotes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data_origin",
+          "rows",
+          "actions_by_status",
+          "actions_by_decision",
+          "notes"
+        ],
+        "title": "RetentionActionOutcomesReport",
+        "description": "The outcomes-observed-by-action report (issue #19, C4/C5).\n\n``rows`` carries one row per action type executed in the requested\norigin \u2014 an empty list when the population is empty (a 200 report\nwith zeros, never an error). ``actions_by_status`` and\n``actions_by_decision`` report the whole filtered population as\nselection context, not only executed actions. ``report_name`` is the\nfixed pt-BR label of the issue: the one interface string of this\nresponse; the notes carry the standing caveats (ADR-0011)."
+      },
+      "RetentionActionOutcomesRow": {
+        "properties": {
+          "action_type": {
+            "$ref": "#/components/schemas/ActionType"
+          },
+          "done_actions": {
+            "type": "integer",
+            "title": "Done Actions"
+          },
+          "churned": {
+            "type": "integer",
+            "title": "Churned"
+          },
+          "not_churned": {
+            "type": "integer",
+            "title": "Not Churned"
+          },
+          "censored": {
+            "type": "integer",
+            "title": "Censored"
+          },
+          "without_outcome": {
+            "type": "integer",
+            "title": "Without Outcome"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action_type",
+          "done_actions",
+          "churned",
+          "not_churned",
+          "censored",
+          "without_outcome"
+        ],
+        "title": "RetentionActionOutcomesRow",
+        "description": "One action type's observed outcome buckets (issue #19, C4).\n\nThe buckets partition the executed actions: ``churned``/\n``not_churned`` read the recorded outcome, ``censored`` marks the\nformal absence marker (censoring implies no outcome, the\n``censored_without_outcome`` CHECK) and ``without_outcome`` is the\nnot-yet-observed rest. Their sum is always ``done_actions`` \u2014\noutcome eligibility is the partition, never an exclusion."
+      },
+      "RetentionActionPatchRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "description": "Action version the patch was built from (optimistic concurrency)"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/AuthorName"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreeText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "action_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sla_due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sla Due At",
+            "description": "Deadline with an explicit UTC offset"
+          },
+          "eligibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreeText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimated_cost": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreeText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "updated_by"
+        ],
+        "title": "RetentionActionPatchRequest",
+        "description": "The body of one idempotent action update (issue #19).\n\n``expected_version`` and ``updated_by`` carry the optimistic\nconcurrency and audit context and never count as changes: a patch\nwithout any mutable field is rejected here. Omitted fields keep the\nstored value; an explicit ``null`` clears it where clearing is legal.\n``status``/``decision`` are never clearable \u2014 an explicit ``null`` on\nthem is inert. ``cancelled``/``failed`` transitions require a\n``status_reason`` (validated here because the target status is known\nfrom the request alone); ``status_reason`` without a status change is\nmeaningless and rejected."
+      },
+      "RetentionActionSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "prediction_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Prediction Id"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Customer Id"
+          },
+          "action_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ActionDecision"
+          },
+          "decision_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Reason"
+          },
+          "suggestion_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion Source"
+          },
+          "suggested_action_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "sla_due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sla Due At"
+          },
+          "eligibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligibility"
+          },
+          "estimated_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "executed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed At"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "updated_by": {
+            "type": "string",
+            "title": "Updated By"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "prediction_id",
+          "customer_id",
+          "action_type",
+          "status",
+          "decision",
+          "decision_reason",
+          "suggestion_source",
+          "suggested_action_type",
+          "owner",
+          "sla_due_at",
+          "eligibility",
+          "estimated_cost",
+          "notes",
+          "executed_at",
+          "created_by",
+          "updated_by",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "RetentionActionSummary",
+        "description": "The current state of one retention decision (issue #19)."
+      },
+      "SuggestionRef": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Source"
+          },
+          "suggested_action_type": {
+            "$ref": "#/components/schemas/ActionType"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "suggested_action_type"
+        ],
+        "title": "SuggestionRef",
+        "description": "The bundled provenance pair of a suggestion (issue #19).\n\nBoth members travel together or not at all: the pair-shaped\n``suggestion_decision_bundle`` CHECK never sees a one-legged\nsuggestion, because this model validates completeness before the\ndatabase is reached."
+      },
+      "WorklistItem": {
+        "properties": {
+          "prediction_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Prediction Id"
+          },
+          "customer_id_ext": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id Ext"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "data_origin": {
+            "$ref": "#/components/schemas/DataOrigin"
+          },
+          "score_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Score At"
+          },
+          "churn_probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Churn Probability"
+          },
+          "decision_threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Threshold"
+          },
+          "risk_band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Band"
+          },
+          "is_current": {
+            "type": "boolean",
+            "title": "Is Current"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/OutcomeState"
+          },
+          "monthly_charges": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Charges"
+          },
+          "monthly_exposure": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Exposure"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prediction_id",
+          "customer_id_ext",
+          "model_version",
+          "data_origin",
+          "score_at",
+          "churn_probability",
+          "risk_band",
+          "is_current",
+          "outcome",
+          "monthly_charges",
+          "monthly_exposure"
+        ],
+        "title": "WorklistItem",
+        "description": "One worklist row: the shared prediction summary plus the exposure\ncolumns (issue #18, D22).\n\n``monthly_charges`` is the recorded snapshot feature (generated\ncolumn \u2014 the bill at scoring time, never a later service edit) and\n``monthly_exposure`` is the probability times that bill, computed by\nthe same SQL expression the ranking uses. Both are None together when\nthe snapshot lacks the feature."
+      },
+      "WorklistResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorklistItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "target_limitations": {
+            "type": "string",
+            "title": "Target Limitations"
+          },
+          "scope_note": {
+            "type": "string",
+            "title": "Scope Note",
+            "default": "Demo score on historical/simulated data. The underlying dataset has no observed prospective horizon: this is not a live churn forecast and must not be presented as one."
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "target_limitations"
+        ],
+        "title": "WorklistResponse",
+        "description": "One exposure-ranked worklist page (issue #18, D22).\n\n``target_limitations`` and ``scope_note`` mirror the POST /predict\nsourcing (ADR-0009): the exposure ranks a probability of a historical\nlabel against a recorded bill \u2014 a contact priority, never a live\nforecast and never a claim about recovered value."
+      }
+    }
+  }
+}

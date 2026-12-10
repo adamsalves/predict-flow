@@ -320,6 +320,12 @@ jobs:
       - name: Criar tag anotada
         run: |
           set -euo pipefail
+          # The annotated tag needs a committer identity. The changelog steps
+          # (which configured one) are skipped when the guard reports
+          # updated=false (recovery path), so configure it here
+          # unconditionally (issue #90, 6th dispatch evidence).
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # A tag aponta para o HEAD NOVO da main: no caminho normal, o squash
           # do PR do changelog acabou de entrar; no caminho updated=false do
           # guard (recuperação de falha pós-merge), é o main corrente — a

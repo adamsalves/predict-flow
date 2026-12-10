@@ -3,13 +3,15 @@
 # repo root. Stops at the first failure:
 #
 #   ruff check . -> ruff format --check . -> mypy ->
-#   dependency parity -> artifact ignores -> pytest -q --cov
+#   dependency parity -> artifact ignores -> openapi dump/codegen ->
+#   pytest -q --cov
 #
 # Local subset of the CI pipeline: everything that runs without a
 # Postgres service, the network, or the GitHub event context. CI-only
 # gates this script does not run: actionlint (Docker image), pip-audit
-# (full installed env), alembic check (service Postgres), and the
-# commit-title lint (GitHub event context).
+# (full installed env), alembic check (service Postgres), the
+# commit-title lint (GitHub event context) and the oasdiff breaking
+# change gate (network + the main branch).
 #
 # Requires the dev environment on PATH (`.venv/bin/activate` or
 # `.venv/bin` prepended below). pytest needs a Postgres available via
@@ -33,6 +35,14 @@ ruff format --check .
 mypy
 python scripts/check_dependency_parity.py
 bash scripts/check_artifact_ignores.sh
+
+# OpenAPI contract gates (ADR-0007): the committed dump and the generated
+# types must match fresh exports byte-for-byte. The dump check uses the
+# venv python resolved above; the codegen check skips loudly when
+# openapi-typescript is not installed (the frontend block below runs
+# npm ci for real when the branch touches frontend/).
+bash scripts/check_openapi_dump.sh
+bash scripts/check_openapi_codegen.sh
 
 # Frontend gates run when the branch changes frontend/ or when the dependency
 # tree is already installed: unrelated backend-only pushes skip the npm cost,

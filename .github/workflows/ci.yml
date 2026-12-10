@@ -54,6 +54,39 @@ jobs:
         run: python scripts/check_dependency_parity.py
       - name: Verificar proteção de artefatos
         run: bash scripts/check_artifact_ignores.sh
+      # O dump commitado é byte-idêntica ao export do app vivo (ADR-0007):
+      # mudança de contrato sem regeneração falha aqui, antes do oasdiff.
+      - name: Dump do OpenAPI é byte-idêntica ao export (gate de regeneração)
+        run: bash scripts/check_openapi_dump.sh
+      # Diff do contrato contra a main: breaking change sem bump deliberado
+      # de API_VERSION (backend/app/main.py, ADR-0007) falha o gate. Mudança
+      # aditiva passa; no push-to-main a base é igual à head (gate trivial).
+      # checkout@v4 é shallow — o git fetch abaixo é load-bearing: sem ele o
+      # git show aborta (set -e) e o gate falha fechado.
+      - name: oasdiff — breaking change exige bump de API_VERSION
+        run: |
+          set -euo pipefail
+          OASDIFF_VERSION="1.42.0"
+          OASDIFF_SHA256="38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462"
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o oasdiff.tar.gz "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          echo "${OASDIFF_SHA256}  oasdiff.tar.gz" | sha256sum -c
+          tar -xzf oasdiff.tar.gz oasdiff
+          cd "$GITHUB_WORKSPACE"
+          git fetch --depth=1 origin main
+          # PR 1 (#11): a dump não existe na main ainda — a primeira
+          # publicação é aditiva por definição; base vazia = nada a perder.
+          # Qualquer outro erro de git (fetch/show) aborta por set -e.
+          if git cat-file -e "origin/main:frontend/openapi.json" 2>/dev/null; then
+            git show origin/main:frontend/openapi.json > "$RUNNER_TEMP/openapi-base.json"
+          else
+            echo '{}' > "$RUNNER_TEMP/openapi-base.json"
+          fi
+          if ! "$RUNNER_TEMP/oasdiff" breaking --fail-on MISSING-VERSION-BUMP \
+            "$RUNNER_TEMP/openapi-base.json" frontend/openapi.json; then
+            echo "::error::Contrato OpenAPI mudou de forma quebrante sem bump — bump deliberado de API_VERSION em backend/app/main.py (docs/adr/0007) e dump regenerada no mesmo PR"
+            exit 1
+          fi
       # Título do PR (pull_request) ou do commit de HEAD (push/workflow_call)
       # em Conventional Commits — o título do squash vira a mensagem do merge.
       - name: Título em Conventional Commits
@@ -90,6 +123,10 @@ jobs:
       - name: npm ci
         working-directory: frontend
         run: npm ci
+      # Types commitados são byte-idênticos ao codegen sobre o dump
+      # (ADR-0007): mudança no dump sem regenerar os types falha aqui.
+      - name: Codegen do contrato OpenAPI byte-idêntico (gate de regeneração)
+        run: bash scripts/check_openapi_codegen.sh
       - name: ESLint (inclui regras de acessibilidade de template)
         working-directory: frontend
         run: npm run lint

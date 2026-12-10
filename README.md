@@ -120,7 +120,7 @@ Quatro gates travam a cadeia (CI e `scripts/check_gates.sh` local):
 
 O oasdiff compara a dump do PR contra a dump da **main** (`git show origin/main:...`); enquanto a dump não existir na main (primeiro PR), a base é um documento vazio e tudo é aditivo por definição.
 
-**Política de compatibilidade**: mudança **aditiva** = regen (`scripts/update_openapi_types.sh`) no MESMO PR — os gates de byte-diff pegam o esquecimento; mudança **quebrante** = o oasdiff falha a CI e só passa com **bump deliberado de `API_VERSION`** em `backend/app/main.py` no mesmo PR (escape hatch da ADR-0007).
+**Política de compatibilidade**: mudança **aditiva** = regen (`scripts/update_openapi_types.sh`) no MESMO PR — os gates de byte-diff pegam o esquecimento; mudança **quebrante** = o oasdiff falha a CI e só passa com **bump deliberado de MAJOR em `API_VERSION`** (ex.: 1.0.0 → 2.0.0) em `backend/app/main.py` no mesmo PR (escape hatch da ADR-0007; o `MISSING-VERSION-BUMP` do oasdiff exige aumento de major a partir de 1.0.0).
 
 Paridade do contrato de features, de ponta a ponta — qualquer elo quebrado falha um gate específico: `model_meta.json` do modelo publicado ↔ `ModelLoader` (verificação no startup, ADR-0017) ↔ `backend/app/schemas/features.py` ↔ `PredictRequest` (pydantic) ↔ dump OpenAPI ↔ types TypeScript. Os dois primeiros elos são travados por `test_feature_contract_parity.py` e pelos checks do `load_active_model`; os três últimos pelo teste de contrato da dump.
 

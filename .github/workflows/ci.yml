@@ -84,7 +84,7 @@ jobs:
           fi
           if ! "$RUNNER_TEMP/oasdiff" breaking --fail-on MISSING-VERSION-BUMP \
             "$RUNNER_TEMP/openapi-base.json" frontend/openapi.json; then
-            echo "::error::Contrato OpenAPI mudou de forma quebrante sem bump — bump deliberado de API_VERSION em backend/app/main.py (docs/adr/0007) e dump regenerada no mesmo PR"
+            echo "::error::Contrato OpenAPI mudou de forma quebrante sem bump — bump deliberado de MAJOR em API_VERSION (ex.: 1.0.0 -> 2.0.0) em backend/app/main.py (docs/adr/0007) e dump regenerada no mesmo PR"
             exit 1
           fi
       # Título do PR (pull_request) ou do commit de HEAD (push/workflow_call)

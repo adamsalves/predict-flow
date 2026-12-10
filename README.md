@@ -74,7 +74,7 @@ O app da demo é um Angular standalone (zoneless, vitest, ADR-0019) com PrimeNG,
 
 ```bash
 docker compose up --build -d
-curl -sf http://127.0.0.1:8081            # 200, shell com o banner "Dados de demonstração"
+curl -sf http://127.0.0.1:8081            # 200, shell servido (lang="pt-BR"); o banner "Dados de demonstração" renderiza após o bootstrap (é client-rendered, sem SSR)
 curl -sf http://127.0.0.1:8081/api/v1/health/live   # 200 VIA PROXY: mesma origem do nginx
 ```
 
@@ -96,6 +96,8 @@ npm audit --audit-level=high  # política: high/critical falham, moderates toler
 ```
 
 A política do `npm audit` está no 1º dia: vulnerabilidades **high/critical** falham o gate; **moderates são tolerados** e corrigidos em bumps deliberados (ex.: `typescript-eslint` 8.75.0 fechou a cadeia `minimatch` na fonte). Requisito de Node: ver `frontend/.nvmrc` (24.22.3).
+
+Contrato de estados da base (ADR-0008/0019): **erro** é normalizado na base (`ApiError` — envelope parseado estruturalmente, sem DTO manual) e **respostas obsoletas** são descartadas pelo operador do core; **loading/vazio** são convenção na base, com os componentes de apresentação chegando com as primeiras telas (#20/#25/#13). Detalhes em `frontend/src/app/core/README.md`.
 
 ## Banco de dados (migrações)
 

@@ -1,59 +1,20 @@
-# PredictFlowUi
+# Frontend predict-flow-ui
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.1.
+Workspace Angular 22 (standalone, zoneless, signals) com PrimeNG 22. Este README é
+intencionalmente curto: a fonte da verdade é o [README da raiz](../README.md)
+(quick start, portas, gates e convenções).
 
-## Development server
-
-To start a local development server, run:
-
-```bash
-ng serve
-```
-
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
-
-## Code scaffolding
-
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+## Comandos
 
 ```bash
-ng generate component component-name
+npm ci                      # instala as deps exatas do lockfile
+npm run lint                # ESLint (@angular-eslint, inclui a11y de template)
+npm run build               # build de produção (dist/, budgets no angular.json)
+npm test -- --watch=false   # vitest com cobertura; gate no angular.json
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
-
-```bash
-ng generate --help
-```
-
-## Building
-
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+- `ng serve` (npm start) usa `proxy.conf.json`: proxy `/api` → `http://127.0.0.1:8000`,
+  mesma origem no dev — sem CORS no browser.
+- E2E ainda não existe no repo (planejado na issue #41).
+- Estrutura por features e contrato de estados da base: `src/app/core/README.md`
+  e ADR-0019.

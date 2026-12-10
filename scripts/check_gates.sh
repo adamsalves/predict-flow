@@ -3,8 +3,8 @@
 # repo root. Stops at the first failure:
 #
 #   ruff check . -> ruff format --check . -> mypy ->
-#   dependency parity -> artifact ignores -> openapi dump/codegen ->
-#   pytest -q --cov
+#   dependency parity -> artifact ignores -> frontend (when applicable) ->
+#   openapi dump/codegen -> pytest -q --cov
 #
 # Local subset of the CI pipeline: everything that runs without a
 # Postgres service, the network, or the GitHub event context. CI-only
@@ -36,14 +36,6 @@ mypy
 python scripts/check_dependency_parity.py
 bash scripts/check_artifact_ignores.sh
 
-# OpenAPI contract gates (ADR-0007): the committed dump and the generated
-# types must match fresh exports byte-for-byte. The dump check uses the
-# venv python resolved above; the codegen check skips loudly when
-# openapi-typescript is not installed (the frontend block below runs
-# npm ci for real when the branch touches frontend/).
-bash scripts/check_openapi_dump.sh
-bash scripts/check_openapi_codegen.sh
-
 # Frontend gates run when the branch changes frontend/ or when the dependency
 # tree is already installed: unrelated backend-only pushes skip the npm cost,
 # a touched frontend is always gated. Mirrors the CI `frontend` job order
@@ -56,5 +48,12 @@ if [ -n "$(git diff --name-only main...HEAD -- frontend/)" ] || [ -d frontend/no
 else
   echo "Frontend gates skipped: branch does not touch frontend/ and node_modules is absent."
 fi
+
+# OpenAPI contract gates (ADR-0007), AFTER the frontend block: the codegen
+# check needs frontend/node_modules, so on a fresh clone it must run after
+# the npm ci above instead of being skipped on first run. The dump check
+# uses the venv python resolved at the top.
+bash scripts/check_openapi_dump.sh
+bash scripts/check_openapi_codegen.sh
 
 pytest -q --cov --cov-report=term

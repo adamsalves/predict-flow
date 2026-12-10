@@ -17,7 +17,8 @@ trap 'rm -f "$TMP"' EXIT
 
 # Same export code as scripts/update_openapi_types.sh (and as CI): both
 # sides omit the trailing newline, so the comparison is byte-identical.
-python -c "import json,sys; sys.path.insert(0,'backend'); from app.main import app; json.dump(app.openapi(), open('$TMP','w'), indent=2)"
+# The temp path travels as argv (quoted) instead of string interpolation.
+python -c "import json,sys; sys.path.insert(0,'backend'); from app.main import app; json.dump(app.openapi(), open(sys.argv[1],'w'), indent=2)" "$TMP"
 
 if ! cmp -s "$TMP" frontend/openapi.json; then
   echo "error: frontend/openapi.json is stale — run scripts/update_openapi_types.sh" >&2

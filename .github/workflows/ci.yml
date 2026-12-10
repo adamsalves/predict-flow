@@ -127,6 +127,10 @@ jobs:
       # (ADR-0007): mudança no dump sem regenerar os types falha aqui.
       - name: Codegen do contrato OpenAPI byte-idêntico (gate de regeneração)
         run: bash scripts/check_openapi_codegen.sh
+      # Null-safety dos types gerados: o strict não pode sair do tsconfig
+      # silenciosamente (lint/build/testes continuam verdes sem ele).
+      - name: TypeScript strict ativo (sentinela do tsconfig)
+        run: bash scripts/check_frontend_strict.sh
       - name: ESLint (inclui regras de acessibilidade de template)
         working-directory: frontend
         run: npm run lint

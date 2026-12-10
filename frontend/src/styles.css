@@ -1,1 +1,103 @@
-/* You can add global styles to this file, and also import other style files */
+/*
+ * Semantic token layer (ADR-0008): status, surfaces, focus and text colors
+ * defined once as CSS custom properties and consumed by both the plain-CSS
+ * shell and the PrimeNG preset (src/app/core/theme/app-preset.ts). Dark mode
+ * follows the OS through the same media query PrimeNG applies with
+ * `darkModeSelector: 'system'`, so the two systems flip together.
+ *
+ * Values are the demo baseline (WCAG 2.2 AA contrast on card/ground pairs);
+ * fine visual identity is refined per screen later (ADR-0008 sequence).
+ */
+:root {
+  /* Surfaces */
+  --app-surface-ground: #f8fafc;
+  --app-surface-card: #ffffff;
+  --app-surface-subtle: #f1f5f9;
+  --app-surface-muted: #e2e8f0;
+  --app-surface-border: #e2e8f0;
+
+  /* Text */
+  --app-text-primary: #0f172a;
+  --app-text-muted: #64748b;
+
+  /* Status */
+  --app-status-success: #166534;
+  --app-status-success-bg: #dcfce7;
+  --app-status-warning: #92400e;
+  --app-status-warning-bg: #fef3c7;
+  --app-status-danger: #b91c1c;
+  --app-status-danger-bg: #fee2e2;
+  --app-status-info: #1d4ed8;
+  --app-status-info-bg: #dbeafe;
+
+  /* Focus (visible keyboard focus, WCAG 2.2 AA) */
+  --app-focus-ring-color: #2563eb;
+  --app-focus-bg: #eff6ff;
+  --app-focus-bg-strong: #dbeafe;
+  --app-focus-text: #1d4ed8;
+  --app-focus-text-strong: #1e40af;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --app-surface-ground: #020617;
+    --app-surface-card: #0f172a;
+    --app-surface-subtle: #1e293b;
+    --app-surface-muted: #334155;
+    --app-surface-border: #334155;
+
+    --app-text-primary: #f1f5f9;
+    --app-text-muted: #94a3b8;
+
+    --app-status-success: #86efac;
+    --app-status-success-bg: #14532d;
+    --app-status-warning: #fcd34d;
+    --app-status-warning-bg: #78350f;
+    --app-status-danger: #fca5a5;
+    --app-status-danger-bg: #7f1d1d;
+    --app-status-info: #93c5fd;
+    --app-status-info-bg: #1e3a8a;
+
+    --app-focus-ring-color: #60a5fa;
+    --app-focus-bg: rgba(96, 165, 250, 0.16);
+    --app-focus-bg-strong: rgba(96, 165, 250, 0.28);
+    --app-focus-text: #bfdbfe;
+    --app-focus-text-strong: #dbeafe;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--app-surface-ground);
+  color: var(--app-text-primary);
+}
+
+/* Visible keyboard focus everywhere, including inside PrimeNG components. */
+:focus-visible {
+  outline: 2px solid var(--app-focus-ring-color);
+  outline-offset: 2px;
+}
+
+/*
+ * Global page frame used by the placeholder screens (shared by shell and
+ * lazy features; promoted to a shared component on the third use —
+ * ADR-0008).
+ */
+.app-page {
+  display: grid;
+  gap: 0.75rem;
+  background: var(--app-surface-card);
+  border: 1px solid var(--app-surface-border);
+  border-radius: 0.5rem;
+  padding: 1.5rem;
+}
+
+.app-page h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.app-page p {
+  margin: 0;
+  color: var(--app-text-muted);
+}

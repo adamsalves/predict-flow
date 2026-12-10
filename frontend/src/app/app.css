@@ -1,0 +1,75 @@
+/* Shell layout: tokens come from styles.css (semantic layer shared with the
+   PrimeNG preset); focus visibility is handled globally by :focus-visible. */
+
+.app-skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--app-surface-card);
+  color: var(--app-text-primary);
+  padding: 0.75rem 1rem;
+  z-index: 10;
+}
+
+.app-skip-link:focus-visible {
+  left: 0;
+}
+
+.app-header {
+  border-bottom: 1px solid var(--app-surface-border);
+  background: var(--app-surface-card);
+}
+
+/* Persistent demo identity (ADR-0010): every screen carries the banner. */
+.app-demo-banner {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background: var(--app-status-warning-bg);
+  color: var(--app-status-warning);
+  text-align: center;
+}
+
+.app-nav {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+}
+
+.app-brand {
+  font-weight: 700;
+  color: var(--app-text-primary);
+  text-decoration: none;
+}
+
+.app-nav-links {
+  display: flex;
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.app-nav-links a {
+  color: var(--app-text-muted);
+  text-decoration: none;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+}
+
+.app-nav-links a:hover {
+  color: var(--app-text-primary);
+}
+
+.app-nav-links a.app-nav-active {
+  background: var(--app-focus-bg);
+  color: var(--app-focus-text-strong);
+}
+
+.app-main {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+}

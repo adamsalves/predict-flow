@@ -269,14 +269,29 @@ jobs:
           poll_err=""
           for _ in $(seq 1 120); do
             if report=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs" 2>&1); then
-              # Fail fast: a registered failing conclusion aborts now,
-              # instead of burning the whole 10-minute window.
-              bad=$(jq -r '.check_runs[] | select((.name=="backend" or .name=="process-lints") and .conclusion != null and .conclusion != "success") | "\(.name): \(.conclusion)"' <<< "$report" || true)
-              [ -n "$bad" ] && { echo "::error::Check do PR do changelog falhou no head SHA — $bad"; exit 1; }
-              if [ "$(jq -r '[.check_runs[] | select((.name=="backend" or .name=="process-lints") and .conclusion=="success") | .name] | unique | length' <<< "$report")" = 2 ]; then
-                ok=1
-                break
-              fi
+              # The protection resolves duplicated contexts by the MOST RECENT
+              # run (issue #79 lesson), so "any success" is not enough: on the
+              # same SHA both a pull_request pair and a workflow_dispatch pair
+              # may exist and start at different times. Evaluate the LATEST
+              # conclusion of each required context.
+              verdict=$(jq -r '
+                [.check_runs[] | {name, conclusion, started_at}]
+                | group_by(.name)
+                | map({(. [0].name): (sort_by(.started_at) | last | .conclusion // "pending")})
+                | add // {}
+                | "\(.backend // "pending")|\(.["process-lints"] // "pending")"' <<< "$report" || true)
+              case "$verdict" in
+                success\|success)
+                  ok=1
+                  break
+                  ;;
+                *failure*|*cancelled*|*timed_out*)
+                  # Fail fast: a registered failing conclusion aborts now,
+                  # instead of burning the whole 10-minute window.
+                  echo "::error::Check do PR do changelog falhou no head SHA — $verdict"
+                  exit 1
+                  ;;
+              esac
             else
               # Keep the last failure visible: the swallowed stderr once turned
               # a permission error into a misleading timeout

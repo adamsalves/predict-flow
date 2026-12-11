@@ -101,6 +101,32 @@ A stack de UI é o **par MIT Angular 21 + PrimeNG 21** ([ADR-0020](docs/adr/0020
 
 Contrato de estados da base (ADR-0008/0019): **erro** é normalizado na base (`ApiError` — envelope parseado estruturalmente, sem DTO manual) e **respostas obsoletas** são descartadas pelo operador do core; **loading/vazio** são convenção na base, com os componentes de apresentação chegando com as primeiras telas (#20/#25/#13). Detalhes em `frontend/src/app/core/README.md`.
 
+## Contrato OpenAPI → types TypeScript (codegen, ADR-0007)
+
+O contrato da API é exportado do app FastAPI para `frontend/openapi.json` e os types que o frontend consome são gerados dele (`frontend/src/types/api-schema.ts` via `openapi-typescript` 7.13.0, types-only). **Nenhum dos dois é editado à mão** — regeneração num comando único:
+
+```bash
+bash scripts/update_openapi_types.sh   # exporta a dump + roda o codegen (mesmo PR da mudança)
+```
+
+Cinco gates travam a cadeia (CI e `scripts/check_gates.sh` local):
+
+| Gate | Onde | O que pega |
+|---|---|---|
+| `scripts/check_openapi_dump.sh` | job `backend` | dump commitada ≠ export vivo do FastAPI (byte a byte) |
+| `scripts/check_openapi_codegen.sh` | job `frontend` | types commitados ≠ codegen sobre a dump (byte a byte) |
+| oasdiff 1.42.0 (`breaking --fail-on MISSING-VERSION-BUMP`) | job `backend` | mudança **quebrante** do contrato sem bump deliberado de `API_VERSION` |
+| `backend/tests/test_openapi_dump_contract.py` | job `backend` | dump ≠ contratos documentados (features, envelope de erro, pages, `risk_band`) |
+| `scripts/check_frontend_strict.sh` | job `frontend` | `strict: true` ausente do tsconfig (null-safety dos types gerados) |
+
+O oasdiff compara a dump do PR contra a dump da **main** (`git show origin/main:...`); enquanto a dump não existir na main (primeiro PR), a base é um documento vazio e tudo é aditivo por definição.
+
+**Política de compatibilidade**: mudança **aditiva** = regen (`scripts/update_openapi_types.sh`) no MESMO PR — os gates de byte-diff pegam o esquecimento; mudança **quebrante** = o oasdiff falha a CI e só passa com **bump deliberado de MAJOR em `API_VERSION`** (ex.: 1.0.0 → 2.0.0) em `backend/app/main.py` no mesmo PR (escape hatch da ADR-0007; o `MISSING-VERSION-BUMP` do oasdiff exige aumento de major a partir de 1.0.0).
+
+Paridade do contrato de features, de ponta a ponta — qualquer elo quebrado falha um gate específico: `model_meta.json` do modelo publicado ↔ `ModelLoader` (verificação no startup, ADR-0017) ↔ `backend/app/schemas/features.py` ↔ `PredictRequest` (pydantic) ↔ dump OpenAPI ↔ types TypeScript. Os dois primeiros elos são travados por `test_feature_contract_parity.py` e pelos checks do `load_active_model`; os três últimos pelo teste de contrato da dump.
+
+Nota: o arquivo de types passa por um post-processamento determinístico (`scripts/postprocess_api_types.py`) — o codegen 7.13.0 emite o schema recursivo `JsonValue` (payloads de auditoria `dict[str, JsonValue]`) com auto-referência via indexed access, que o TypeScript rejeita (TS2502); o script reescreve via indireção de interface e falha fechada se a forma do output do codegen mudar.
+
 ## Banco de dados (migrações)
 
 O schema de domínio (clientes, serviços e predições — ADR-0005/0006/0015) é versionado com Alembic em `backend/alembic/`. Com o ambiente do Quickstart de pé, aplique as migrações dentro do container:

@@ -16,6 +16,10 @@ npm test -- --watch=false   # vitest com cobertura; gate no angular.json
 
 - `ng serve` (npm start) usa `proxy.conf.json`: proxy `/api` → `http://127.0.0.1:8000`,
   mesma origem no dev — sem CORS no browser.
+- `src/types/api-schema.ts` é **gerado** do contrato OpenAPI (codegen via
+  `openapi-typescript`, ADR-0007) — nunca editar à mão; regenerar com
+  `bash scripts/update_openapi_types.sh` da raiz. Política de compatibilidade e
+  gates: seção "Contrato OpenAPI → types TypeScript" do [README da raiz](../README.md).
 - E2E ainda não existe no repo (planejado na issue #41).
 - Estrutura por features e contrato de estados da base: `src/app/core/README.md`
   e ADR-0019.

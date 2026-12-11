@@ -24,6 +24,12 @@ from app.services.model_loader import load_active_model
 setup_logging()
 settings = get_settings()
 
+# Single source of the OpenAPI ``info.version`` (ADR-0007): the dump is
+# regenerated in the same PR as any contract change, and a deliberate bump
+# of this constant is the escape hatch that lets a breaking API change pass
+# the oasdiff CI gate. Import this constant instead of hardcoding versions.
+API_VERSION = "1.0.0"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -55,6 +61,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="predict-flow",
+    version=API_VERSION,
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
     lifespan=lifespan,

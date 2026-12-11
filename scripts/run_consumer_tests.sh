@@ -50,9 +50,15 @@ PID=$!
 trap 'kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true' EXIT
 
 # Wait for the live probe; curl must bypass any host proxy (loopback
-# traffic gets corrupted through it — measured in issue #11's plan).
+# traffic gets corrupted through it — measured in issue #11's plan) and
+# is bounded per attempt (--max-time): a silent port occupant must not
+# hang the probe past the deadline.
 deadline=$(( $(date +%s) + 60 ))
-until curl --noproxy '*' -fsS "http://127.0.0.1:${CONSUMER_API_PORT}/api/v1/health/live" > /dev/null 2>&1; do
+until curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:${CONSUMER_API_PORT}/api/v1/health/live" > /dev/null 2>&1; do
+  if ! kill -0 "$PID" 2>/dev/null; then
+    echo "error: uvicorn exited before answering /api/v1/health/live on :${CONSUMER_API_PORT} — check the backend logs above (port conflict?)" >&2
+    exit 1
+  fi
   if [ "$(date +%s)" -ge "$deadline" ]; then
     echo "error: uvicorn did not answer /api/v1/health/live on :${CONSUMER_API_PORT} within 60s — check DATABASE_URL/MODEL_PATH/MODEL_VERSION and the backend logs above" >&2
     exit 1

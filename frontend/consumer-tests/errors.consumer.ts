@@ -30,7 +30,9 @@ describe("the common error envelope", () => {
       idempotencyKeyHeader(newIdempotencyKey()),
     );
     expect(response.status).toBe(404);
-    expect(response.body.error.code.length).toBeGreaterThan(0);
+    // The error code is runtime truth (a free string in the schema): the
+    // named 404 code is part of the consumer contract.
+    expect(response.body.error.code).toBe("prediction_not_found");
     expect(response.body.error.message.length).toBeGreaterThan(0);
     // M2: the request id travels in the envelope, not only in the header.
     expect(response.body.error.request_id.length).toBeGreaterThan(0);
@@ -44,7 +46,8 @@ describe("the common error envelope", () => {
       idempotencyKeyHeader(newIdempotencyKey()),
     );
     expect(response.status).toBe(422);
-    expect(response.body.error.code.length).toBeGreaterThan(0);
+    // Runtime-only truth again: the validation path answers the named code.
+    expect(response.body.error.code).toBe("validation_error");
     expect(response.body.error.request_id.length).toBeGreaterThan(0);
     // Sanitized details exist but never echo the offending input (PII).
     expect(response.body.error.details?.length).toBeGreaterThan(0);

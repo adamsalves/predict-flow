@@ -110,6 +110,24 @@ jobs:
           PF_SMOKE_MODELS_DIR: /tmp/pf-models
           PF_SMOKE_MODEL_VERSION: ci-smoke
         run: pytest -q backend/tests/test_model_loader_smoke.py
+      # Consumer tests da jornada (issue #11, PR 2, ADR-0019): vitest
+      # standalone contra o uvicorn real — o script sobe e mata o servidor
+      # por PID. O smoke de treino do step anterior já escreveu o registry
+      # em /tmp/pf-models para MODEL_VERSION=ci-smoke; DATABASE_URL já é
+      # env do job e o banco do serviço já foi migrado no step do alembic.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: npm ci (deps do consumer suite)
+        working-directory: frontend
+        run: npm ci
+      - name: Consumer tests contra a API real (jornada por HTTP)
+        env:
+          MODEL_PATH: /tmp/pf-models
+          MODEL_VERSION: ci-smoke
+        run: bash scripts/run_consumer_tests.sh
 
   frontend:
     runs-on: ubuntu-latest

@@ -7,10 +7,18 @@
  * - M1 (backend/app/schemas/prediction.py:103): `risk_level` renamed —
  *   the 201/Literal assert fails (renaming the value breaks the response
  *   validation; renaming the field breaks the presence assert).
- * - M7 (backend/app/services/predict.py:147-150): the replay early-return
- *   removed — the same key+payload re-scores, violates
- *   `uq_churn_predictions_idempotency_key` and the answer is no longer a
- *   deep-equal 200.
+ * - M7 (backend/app/services/predict.py:147-150), the replay protection,
+ *   has two variants — both observed in the mutation round:
+ *   - M7a (whole-branch, the pre-insert lookup gone): the divergent 409
+ *     below still holds — the insert-conflict resolution re-checks the
+ *     hash and re-raises the SAME `idempotency_conflict` — so the
+ *     whole-branch variant only leaks a 200 when the hash re-check of
+ *     the conflict path (predict.py:219-220) goes WITH it; registered.
+ *   - M7b (early-return-only): EQUIVALENT. The handler re-serves the
+ *     winner row for the same hash (deep-equal 200) and re-raises the
+ *     divergent 409; the early return is an optimization (it skips a
+ *     score + insert round-trip); the real protection is the unique
+ *     constraint plus the conflict resolution (ADR-0014).
  */
 import { describe, expect, it } from "vitest";
 import type { components } from "../src/types/api-schema";
@@ -55,6 +63,29 @@ describe("POST /api/v1/predict", () => {
     // The persisted row is served, not re-scored: prediction_id, score_at
     // and every factor round-trip identically (ADR-0014).
     expect(replay.body).toEqual(first.body);
+  });
+
+  it("conflicts on the same key with a divergent payload (M7a)", async () => {
+    const ext = newCustomerExt();
+    const idempotencyKey = newIdempotencyKey();
+    const first = await post<PredictResponse>(
+      "/api/v1/predict",
+      { ...sampleFeatures(), customer_id_ext: ext },
+      idempotencyKeyHeader(idempotencyKey),
+    );
+    expect(first.status).toBe(201);
+    // The double-submit mistake: SAME key, SAME customer, one feature
+    // changed (tenure 12 -> 13). The divergence contract of the
+    // idempotency protocol (ADR-0014) is the named 409, never a silent
+    // re-score behind the client's back.
+    const divergent = await post<ErrorResponse>(
+      "/api/v1/predict",
+      { ...sampleFeatures(), customer_id_ext: ext, tenure: 13 },
+      idempotencyKeyHeader(idempotencyKey),
+    );
+    expect(divergent.status).toBe(409);
+    expect(divergent.body.error.code).toBe("idempotency_conflict");
+    expect(divergent.body.error.request_id.length).toBeGreaterThan(0);
   });
 
   it("rejects a missing Idempotency-Key with the error envelope", async () => {

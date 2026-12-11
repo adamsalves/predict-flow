@@ -9,5 +9,10 @@ export default defineConfig({
     environment: "node",
     include: ["**/*.consumer.ts"],
     testTimeout: 15000,
+    // Journey specs seed through POST /predict, which the API throttles
+    // with its own concurrency gate (PREDICT_MAX_CONCURRENCY, ADR-0012):
+    // parallel FILES would legitimately receive 429s and flake the suite.
+    // The suite is sequential by design (anti-flake, issue #11 plan).
+    fileParallelism: false,
   },
 });

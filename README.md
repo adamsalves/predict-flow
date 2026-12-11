@@ -127,6 +127,18 @@ Paridade do contrato de features, de ponta a ponta — qualquer elo quebrado fal
 
 Nota: o arquivo de types passa por um post-processamento determinístico (`scripts/postprocess_api_types.py`) — o codegen 7.13.0 emite o schema recursivo `JsonValue` (payloads de auditoria `dict[str, JsonValue]`) com auto-referência via indexed access, que o TypeScript rejeita (TS2502); o script reescreve via indireção de interface e falha fechada se a forma do output do codegen mudar.
 
+### Consumer tests da jornada (HTTP real, ADR-0019)
+
+Além dos gates de dump/types, a suíte `frontend/consumer-tests/` consome o contrato de verdade: specs vitest standalone (FORA do `src/`, `*.consumer.ts` — o builder do Angular não os descobre) que rodam a jornada — predict → worklist → customers → actions → outcome — via **HTTP real** contra um uvicorn vivo (Postgres acessível e modelo publicado; `fetch` nativo do Node, sem mocks). Cada spec semeia a própria predição (chave de idempotência e `customer_id_ext` únicos por run, então a suíte é re-executável em banco suja) e asserta **presença de campos**, nunca só status — a verdade estrutural dos types gerados é verificada, não assumida; os specs nomeiam os mutantes de backend que derrubam (M1–M8).
+
+```bash
+DATABASE_URL=postgresql+psycopg://predict:predict@127.0.0.1:5433/predict_flow \
+  MODEL_PATH="$PWD/models" MODEL_VERSION=v1 \
+  bash scripts/run_consumer_tests.sh
+```
+
+O script valida o ambiente, sobe o uvicorn em `CONSUMER_API_PORT` (default 8001), espera `/api/v1/health/live`, roda `tsc -p consumer-tests` (gate de tipo: divergência de contrato no payload tipado é erro de compilação) e o vitest, e mata o servidor pelo PID. Os 7 specs cobrem predict (201 + replay 200 deep-equal + 422 sem chave), worklist (página e colunas de exposição), customers (lista e detail 360 com timeline), actions (create planned + PATCH executado com versão incrementada), outcome (409 de janela imatura — o lado maduro fica nos testes de serviço), model-info e errors (envelope com request_id em 404/422). No CI rodam no fim do job `backend` (após o smoke do loader, com o artefato `ci-smoke` publicado em `/tmp/pf-models`).
+
 ## Banco de dados (migrações)
 
 O schema de domínio (clientes, serviços e predições — ADR-0005/0006/0015) é versionado com Alembic em `backend/alembic/`. Com o ambiente do Quickstart de pé, aplique as migrações dentro do container:

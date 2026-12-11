@@ -1,0 +1,18 @@
+// Standalone tsconfig of the consumer suite (issue #11, PR 2): it does NOT
+// extend tsconfig.app.json — the suite is compiled by plain tsc (P4 gate)
+// against node, not by the Angular builder. The generated types of
+// ../src/types/api-schema.ts are pulled in by import and type-checked here,
+// which is the type-level half of the consumer contract.
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "es2022",
+    "lib": ["es2023"],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["**/*.ts"]
+}

@@ -42,7 +42,12 @@ fi
 
 (cd backend && exec python -m uvicorn app.main:app --host 127.0.0.1 --port "$CONSUMER_API_PORT") &
 PID=$!
-trap 'kill "$PID" 2>/dev/null || true' EXIT
+# The trap WAITS for the server to die before the script exits: a graceful
+# uvicorn shutdown outlives the kill for a moment, and the next run's
+# /health/live probe would be answered by the dying server (measured:
+# ECONNREFUSED flakes in back-to-back runs) while its own server is still
+# booting. Waiting makes the port exclusive per run.
+trap 'kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true' EXIT
 
 # Wait for the live probe; curl must bypass any host proxy (loopback
 # traffic gets corrupted through it — measured in issue #11's plan).

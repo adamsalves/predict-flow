@@ -4,10 +4,14 @@
  * The seeded prediction must come back exposure-ranked with the honesty
  * labels. Mutants it kills:
  * - M3 (backend/app/api/v1/predictions.py:243): `target_limitations`
- *   removed — the non-empty-string assert fails.
+ *   removed — a required response field missing breaks the pydantic
+ *   construction (500), which the status assert catches; the
+ *   non-empty-string assert below is the in-depth layer.
  * - M4b (backend/app/schemas/prediction.py:162-175): the page fields of
- *   the WorklistResponse copy — `typeof` asserts on total/limit/offset
- *   and the seeded item lookup fail on a renamed/dropped field.
+ *   the WorklistResponse copy — same kill shape (500 on a renamed
+ *   required field); the `typeof` asserts and the seeded item lookup are
+ *   the in-depth layer, and the `in` asserts on the nullable columns
+ *   catch keys that disappear without a 500.
  */
 import { describe, expect, it } from "vitest";
 import type { components } from "../src/types/api-schema";

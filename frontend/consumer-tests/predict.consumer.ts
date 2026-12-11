@@ -5,8 +5,10 @@
  * row is seeded through real HTTP against the live uvicorn. Mutants it
  * kills (backend sites measured in the plan):
  * - M1 (backend/app/schemas/prediction.py:103): `risk_level` renamed —
- *   the 201/Literal assert fails (renaming the value breaks the response
- *   validation; renaming the field breaks the presence assert).
+ *   either rename (value or field) breaks the pydantic response
+ *   validation before serialization, so the endpoint answers 500 and the
+ *   201 status assert fails; the enum/presence assert below is the
+ *   in-depth layer if validation ever let a wrong value through.
  * - M7 (backend/app/services/predict.py:147-150), the replay protection,
  *   has two variants — both observed in the mutation round:
  *   - M7a (whole-branch, the pre-insert lookup gone): the divergent 409

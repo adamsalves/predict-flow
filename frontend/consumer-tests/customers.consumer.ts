@@ -4,8 +4,9 @@
  *
  * Mutants it kills:
  * - M4a (backend/app/schemas/pagination.py:23-29): the generic Page fields
- *   — the `typeof` asserts on total/limit/offset and the item lookup fail
- *   on a renamed/dropped field.
+ *   — a renamed required field breaks the pydantic construction (500),
+ *   which the status assert catches; the `typeof` asserts and the item
+ *   lookup are the in-depth layer.
  * - M8 (backend/app/services/customer_queries.py:217-227): the timeline —
  *   an empty timeline or a window-less entry fails the presence asserts.
  */

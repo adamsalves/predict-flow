@@ -12,8 +12,12 @@
  * - M-svc-window-param (frontend service): the dropped timeline_limit query
  *   changes the served window — spec (c) pins the request param and the
  *   bounded payload.
- * - M-tl-merge-dedupe (frontend): the merge without dedupe would duplicate
- *   epochs — spec (c) pins the page + total relationship.
+ * - M-tl-merge-dedupe (frontend merge): killed by the unit specs of
+ *   src/app/features/customer-detail/timeline.helpers.spec.ts (within-set
+ *   and cross-set dedupe). Spec (c) below pins the SERVER contract the
+ *   merge relies on — a bounded window whose total the per-origin pages
+ *   complete with unique ids — it does NOT execute the frontend merge
+ *   itself.
  */
 import { describe, expect, it } from "vitest";
 import type { components } from "../src/types/api-schema";

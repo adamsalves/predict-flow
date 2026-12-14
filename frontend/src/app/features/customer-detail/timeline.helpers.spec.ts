@@ -103,6 +103,16 @@ describe('mergeTimeline (via mergePages)', () => {
     expect(merged).toHaveLength(3);
   });
 
+  it('dedupes across the sets too: an epoch the detail already carries does not come back twice', () => {
+    // The cross-set variant of M-tl-merge-dedupe (a seen-set seeded only
+    // from `added`) duplicates the shared id here: one detail entry plus
+    // one listing item of the SAME epoch must merge into ONE.
+    const shared = 'aaaaaaaa-0000-0000-0000-000000000003';
+    const merged = mergePages([older], [listingItem({ prediction_id: shared, score_at: older.score_at })]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].prediction_id).toBe(shared);
+  });
+
   it('keeps the id tie-break asc for identical timestamps', () => {
     const a = detailEntry({ prediction_id: '11111111-1111-1111-1111-111111111111', score_at: '2026-10-01T00:00:00Z' });
     const b = detailEntry({ prediction_id: '22222222-2222-2222-2222-222222222222', score_at: '2026-10-01T00:00:00Z' });

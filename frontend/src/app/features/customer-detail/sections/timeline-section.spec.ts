@@ -4,7 +4,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import type { components } from '../../../../types/api-schema';
 import { REDUCED_MOTION } from '../ui/count-up';
-import { entryFromDetail, TimelineEntryView } from '../timeline.types';
 import { TimelineSection } from './timeline-section';
 
 type CustomerTimelineEntry = components['schemas']['CustomerTimelineEntry'];
@@ -23,8 +22,8 @@ function factors(): components['schemas']['LocalExplanation'] {
   };
 }
 
-function entry(overrides: Partial<CustomerTimelineEntry> = {}): TimelineEntryView {
-  return entryFromDetail({
+function entry(overrides: Partial<CustomerTimelineEntry> = {}): CustomerTimelineEntry {
+  return {
     prediction_id: '00000000-0000-0000-0000-000000000001',
     customer_id_ext: '0003-MKNFE',
     model_version: 'v1',
@@ -48,11 +47,11 @@ function entry(overrides: Partial<CustomerTimelineEntry> = {}): TimelineEntryVie
     outcome_window_start: '2026-12-01T09:30:00.000000Z',
     outcome_window_end: '2027-03-01T09:30:00.000000Z',
     ...overrides,
-  });
+  };
 }
 
 function setup(
-  entries: TimelineEntryView[],
+  entries: CustomerTimelineEntry[],
   total = entries.length,
   providers: object[] = [],
 ): {
@@ -168,11 +167,17 @@ describe('TimelineSection (issue #25)', () => {
     expect(el.textContent).toContain('Nenhuma entrada nesta origem entre as carregadas até aqui.');
   });
 
-  it('renders the listing-epoch honesty captions without factors', () => {
-    const detail = entry();
-    const listing: TimelineEntryView = { ...detail, factors: null, source: 'listing' };
-    const { el } = setup([detail, listing], 2);
+  it('renders the listing-epoch honesty captions without factors', async () => {
+    const { el, fixture, controller } = setup([entry()], 2);
+    el.querySelector<HTMLButtonElement>('.cd-tl-more button[data-origin="historical_test"]')?.click();
+    controller
+      .expectOne(
+        '/api/v1/predictions?customer_id_ext=0003-MKNFE&origin=historical_test&limit=10&offset=0',
+      )
+      .flush(listingPage(1));
+    await fixture.whenStable();
     const items = el.querySelectorAll('.cd-tl-item');
+    expect(items).toHaveLength(2);
     expect(items[1].textContent).toContain('fatores e janela não incluídos nesta listagem paginada');
     const facts = items[1].querySelector('details.cd-tl-facts');
     expect(facts?.querySelector('summary')?.textContent).toContain('Fatores desta época (0)');
@@ -282,10 +287,15 @@ describe('TimelineSection (issue #25)', () => {
     expect(el.querySelector('app-compare-dialog')?.textContent).toContain('MESMO método/unidade');
   });
 
-  it('hides the comparison checkbox for factor-less listing epochs', () => {
-    const detail = entry();
-    const listing: TimelineEntryView = { ...detail, factors: null, source: 'listing' };
-    const { el } = setup([detail, listing], 2);
+  it('hides the comparison checkbox for factor-less listing epochs', async () => {
+    const { el, fixture, controller } = setup([entry()], 2);
+    el.querySelector<HTMLButtonElement>('.cd-tl-more button[data-origin="historical_test"]')?.click();
+    controller
+      .expectOne(
+        '/api/v1/predictions?customer_id_ext=0003-MKNFE&origin=historical_test&limit=10&offset=0',
+      )
+      .flush(listingPage(1));
+    await fixture.whenStable();
     expect(el.querySelectorAll('.cd-cmp-check input')).toHaveLength(1);
   });
 

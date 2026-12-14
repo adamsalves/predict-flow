@@ -1,0 +1,84 @@
+<div class="cd-topbar">
+  <nav class="cd-crumbs" aria-label="Trilha de navegação">
+    <a routerLink="/worklist">Fila</a>
+    <span aria-hidden="true">›</span>
+    <span>Detalhe do cliente</span>
+  </nav>
+  <button type="button" class="app-btn app-btn-sm" (click)="goBack()">← Voltar à fila</button>
+</div>
+
+<nav class="cd-secnav" aria-label="Seções da página">
+  @for (section of navSections(); track section.id) {
+    <button
+      type="button"
+      class="app-chip"
+      [class.on]="activeSection() === section.id"
+      (click)="scrollToSection(section.id)"
+    >
+      {{ section.label }}
+    </button>
+  }
+</nav>
+
+@switch (store.state().phase) {
+  @case ('loading') {
+    <div class="app-card cd-skeleton-card" role="status">
+      <span class="app-meta">Carregando o cliente…</span>
+      <div class="app-skeleton cd-sk-a"></div>
+      <div class="app-skeleton cd-sk-b"></div>
+      <div class="app-skeleton cd-sk-c"></div>
+    </div>
+  }
+  @case ('error') {
+    <div class="app-card app-state-card" role="alert">
+      <h2>Não foi possível carregar o cliente</h2>
+      <p>
+        <code class="app-mono">{{ store.state().error.code }}</code> ·
+        {{ store.state().error.message }}
+        @if (store.state().error.requestId !== null) {
+          · request_id <code class="app-mono">{{ store.state().error.requestId }}</code>
+        }
+      </p>
+      <button type="button" class="app-btn app-btn-primary" (click)="store.reload()">
+        Tentar novamente
+      </button>
+    </div>
+  }
+  @case ('ready') {
+    <section id="sec-perfil" data-spy-section tabindex="-1" class="app-card cd-profile">
+      <div class="cd-profile-head">
+        <h1>{{ store.state().detail.customer_id_ext }}</h1>
+        <p class="app-meta">
+          cliente desde {{ fmt.date(store.state().detail.created_at) }} ·
+          {{ store.state().detail.current_predictions.length }} predição(ões) vigente(s) ·
+          {{ store.state().detail.actions.length }} ação(ões)
+        </p>
+      </div>
+    </section>
+
+    <section id="sec-servicos" data-spy-section tabindex="-1">
+      <app-services-section [services]="store.state().detail.services" />
+    </section>
+
+    <section id="sec-preds" data-spy-section tabindex="-1">
+      <app-current-predictions-section
+        [predictions]="store.state().detail.current_predictions"
+        [epochs]="store.state().detail.timeline"
+      />
+    </section>
+
+    @if (store.state().detail.timeline_total > 0) {
+      <section id="sec-timeline" data-spy-section tabindex="-1">
+        <app-timeline-section
+          [detailEntries]="store.state().detail.timeline"
+          [timelineTotal]="store.state().detail.timeline_total"
+          [customerIdExt]="store.state().detail.customer_id_ext"
+        />
+      </section>
+    }
+
+    <section id="sec-acoes" data-spy-section tabindex="-1">
+      <app-actions-section [actions]="store.state().detail.actions" />
+    </section>
+  }
+}

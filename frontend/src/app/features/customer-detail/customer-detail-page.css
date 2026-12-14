@@ -1,0 +1,74 @@
+/* Customer 360 page shell (issue #25): topbar, sticky section nav, profile. */
+
+.cd-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.cd-crumbs {
+  color: var(--app-text-muted);
+  font-size: 0.78125rem;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.cd-crumbs a {
+  color: var(--app-focus-text-strong);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.cd-crumbs a:hover {
+  text-decoration: underline;
+}
+
+.cd-secnav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  gap: 6px;
+  padding: 7px 0;
+  background: var(--app-surface-ground);
+  border-bottom: 1px solid var(--app-surface-border);
+  overflow-x: auto;
+  margin-bottom: 0.9rem;
+}
+
+.cd-profile-head h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  letter-spacing: -0.01em;
+}
+
+.cd-profile-head p {
+  margin: 4px 0 0;
+}
+
+/* Skeleton */
+
+.cd-skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cd-sk-a {
+  height: 28px;
+  width: 34%;
+}
+
+.cd-sk-b {
+  height: 16px;
+  width: 60%;
+}
+
+.cd-sk-c {
+  height: 90px;
+  width: 100%;
+}

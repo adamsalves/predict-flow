@@ -13,8 +13,15 @@ import {
 
 type CustomerDetail = components['schemas']['CustomerDetail'];
 
-/** UI phases of the detail load (empty states are section-local). */
-export type DetailPhase = 'loading' | 'error' | 'ready';
+/**
+ * The full UI state with the invariant at the TYPE level (ADR-0019): an
+ * error phase always carries the ApiError and a ready phase always carries
+ * the detail — the UI never unwraps a null it cannot have.
+ */
+export type DetailState =
+  | { phase: 'loading' }
+  | { phase: 'error'; error: ApiError }
+  | { phase: 'ready'; detail: CustomerDetail };
 
 /** Normalizes a non-ApiError failure (transport/client) to one error shape. */
 function unknownError(error: unknown): ApiError {
@@ -37,24 +44,22 @@ export class CustomerDetailStore {
   private readonly api = inject(CustomerDetailService);
   private readonly loadRequests = new Subject<string>();
 
-  private readonly detailSignal = signal<CustomerDetail | null>(null);
-  private readonly errorSignal = signal<ApiError | null>(null);
-  private readonly phaseSignal = signal<DetailPhase>('loading');
+  private readonly stateSignal = signal<DetailState>({ phase: 'loading' });
   private readonly currentExtSignal = signal<string | null>(null);
 
-  /** The loaded 360 payload, or null while loading/errored. */
-  readonly detail = this.detailSignal.asReadonly();
-  /** The normalized failure of the last load, or null. */
-  readonly error = this.errorSignal.asReadonly();
-  /** UI phase: loading until the first answer, error on failure, ready after. */
-  readonly phase = this.phaseSignal.asReadonly();
+  /** The full UI state (loading | error + ApiError | ready + detail). */
+  readonly state = this.stateSignal.asReadonly();
   /** The customer the store currently targets (null until the first load). */
   readonly currentExt = this.currentExtSignal.asReadonly();
 
-  /** True when the loaded detail is the initial bounded window of a longer history. */
-  readonly timelineTruncated = computed(
-    () => this.detailSignal() !== null && this.detailSignal()!.timeline.length < this.detailSignal()!.timeline_total,
-  );
+  /** True when the loaded detail is a bounded window of a longer history. */
+  readonly timelineTruncated = computed(() => {
+    const state = this.stateSignal();
+    if (state.phase !== 'ready') {
+      return false;
+    }
+    return state.detail.timeline.length < state.detail.timeline_total;
+  });
 
   constructor() {
     this.loadRequests
@@ -72,9 +77,7 @@ export class CustomerDetailStore {
       )
       .subscribe({
         next: (detail) => {
-          this.detailSignal.set(detail);
-          this.errorSignal.set(null);
-          this.phaseSignal.set('ready');
+          this.stateSignal.set({ phase: 'ready', detail });
         },
       });
   }
@@ -82,9 +85,7 @@ export class CustomerDetailStore {
   /** Loads a customer; an in-flight load for another id is discarded. */
   load(customerIdExt: string): void {
     this.currentExtSignal.set(customerIdExt);
-    this.detailSignal.set(null);
-    this.errorSignal.set(null);
-    this.phaseSignal.set('loading');
+    this.stateSignal.set({ phase: 'loading' });
     this.loadRequests.next(customerIdExt);
   }
 
@@ -97,8 +98,9 @@ export class CustomerDetailStore {
   }
 
   private registerError(error: unknown): void {
-    this.detailSignal.set(null);
-    this.errorSignal.set(error instanceof ApiError ? error : unknownError(error));
-    this.phaseSignal.set('error');
+    this.stateSignal.set({
+      phase: 'error',
+      error: error instanceof ApiError ? error : unknownError(error),
+    });
   }
 }

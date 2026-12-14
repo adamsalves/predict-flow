@@ -12,11 +12,14 @@ import {
 
 import type { components } from '../../../../types/api-schema';
 
+type CustomerTimelineEntry = components['schemas']['CustomerTimelineEntry'];
+
 import { CustomerDetailService, TIMELINE_PAGE_SIZE } from '../customer-detail.service';
 import { formatDateTime, formatPct } from '../format';
 import { bandChip, ORIGIN_LABEL } from '../labels';
 import { outcomeChip } from '../outcome.helpers';
 import { CONTRACT_ORIGINS, filterByOrigin, mergeTimeline, OriginFilter, originCounts } from '../timeline.helpers';
+import { entryFromDetail } from '../timeline.types';
 import { entryFromListing } from '../timeline.types';
 import { TimelineEntryView } from '../timeline.types';
 import { REDUCED_MOTION } from '../ui/count-up';
@@ -40,7 +43,7 @@ import { TimelineSparkline } from './timeline-sparkline';
 })
 export class TimelineSection implements OnChanges {
   /** The detail's timeline entries (the initial bounded window). */
-  readonly detailEntries = input.required<TimelineEntryView[]>();
+  readonly detailEntries = input.required<CustomerTimelineEntry[]>();
   /** The complete-history size reported by the detail (timeline_total). */
   readonly timelineTotal = input.required<number>();
   /** The customer the timeline belongs to (load-more pages by origin). */
@@ -66,7 +69,7 @@ export class TimelineSection implements OnChanges {
   protected readonly fmt = { dateTime: formatDateTime, pct: formatPct };
 
   protected readonly loadedEntries = computed(() =>
-    mergeTimeline(this.detailEntries(), this.extras()),
+    mergeTimeline(this.detailEntries().map(entryFromDetail), this.extras()),
   );
   protected readonly counts = computed(() => originCounts(this.loadedEntries()));
   protected readonly visible = computed(() => filterByOrigin(this.loadedEntries(), this.filter()));

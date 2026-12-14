@@ -5,6 +5,19 @@ import { ServicesSection } from './services-section';
 
 type CustomerServiceSnapshot = components['schemas']['CustomerServiceSnapshot'];
 
+/**
+ * The dd/mm/yyyy the HOST timezone renders for an ISO instant (A9 review
+ * finding): the formatters run in the host TZ, so a hardcoded calendar
+ * date only holds for UTC hosts. The Date's own local fields are the
+ * ground truth the rendered string must match, whatever the host offset.
+ */
+function ptDateOf(iso: string): string {
+  const date = new Date(iso);
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}/${month}/${date.getFullYear()}`;
+}
+
 function snapshot(overrides: Partial<CustomerServiceSnapshot> = {}): CustomerServiceSnapshot {
   return {
     data_origin: 'demo_import',
@@ -45,7 +58,9 @@ describe('ServicesSection (issue #25)', () => {
     expect(el.querySelectorAll('.cd-svc-card')).toHaveLength(1);
     expect(el.querySelector('.cd-svc-card .app-sec-title')?.textContent).toContain('demo (importação)');
     expect(el.textContent).toContain('4 de 4 atributos');
-    expect(el.textContent).toContain('vigência: 08/12/2026 → atual (snapshot vigente)');
+    expect(el.textContent).toContain(
+      `vigência: ${ptDateOf(snapshot().valid_from)} → atual (snapshot vigente)`,
+    );
     const attrs = el.querySelectorAll('.cd-attr');
     expect(attrs).toHaveLength(4);
     expect(attrs[0].textContent).toContain('Gênero');

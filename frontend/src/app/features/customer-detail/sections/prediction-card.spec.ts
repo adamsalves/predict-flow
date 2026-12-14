@@ -54,6 +54,19 @@ const WINDOW: OutcomeWindow = {
   end: '2027-02-28T12:44:10.095025Z',
 };
 
+/**
+ * The dd/mm/yyyy the HOST timezone renders for an ISO instant (A9 review
+ * finding): the formatters run in the host TZ, so a hardcoded calendar
+ * date only holds for UTC hosts. The Date's own local fields are the
+ * ground truth the rendered string must match, whatever the host offset.
+ */
+function ptDateOf(iso: string): string {
+  const date = new Date(iso);
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}/${month}/${date.getFullYear()}`;
+}
+
 function setup(inputs: {
   heading: string;
   prediction: PredictionSummary;
@@ -114,7 +127,11 @@ describe('PredictionCard (issue #25)', () => {
     expect(text).toContain(`v1 · score ${expectedScore}`);
     expect(el.querySelector('code.app-mono')?.textContent).toBe('3709131b-0dbd-48b8-8a2b-6895a67ae559');
     expect(text).toContain('janela do outcome');
-    expect(text).toContain('30/11/2026 → 28/02/2027');
+    const [windowStart, windowEnd] = [WINDOW.start, WINDOW.end];
+    if (windowStart === null || windowEnd === null) {
+      throw new Error('window missing from the fixture');
+    }
+    expect(text).toContain(`${ptDateOf(windowStart)} → ${ptDateOf(windowEnd)}`);
     expect(text).toContain('outcome: não-churn (v1 · backfill-cli)');
   });
 

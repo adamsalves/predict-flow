@@ -7,6 +7,19 @@ type RetentionActionSummary = components['schemas']['RetentionActionSummary'];
 
 const PREDICTION_ID = '3709131b-0dbd-48b8-8a2b-6895a67ae559';
 
+/**
+ * The dd/mm/yyyy the HOST timezone renders for an ISO instant (A9 review
+ * finding): the formatters run in the host TZ, so a hardcoded calendar
+ * date only holds for UTC hosts. The Date's own local fields are the
+ * ground truth the rendered string must match, whatever the host offset.
+ */
+function ptDateOf(iso: string): string {
+  const date = new Date(iso);
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}/${month}/${date.getFullYear()}`;
+}
+
 function action(overrides: Partial<RetentionActionSummary> = {}): RetentionActionSummary {
   return {
     id: 'ff1654c5-9e58-4e3f-9fab-442628c58a3f',
@@ -52,7 +65,11 @@ describe('ActionsSection (issue #25 PR 1, read-only)', () => {
     expect(text).toContain('responsável');
     expect(text).toContain('live-validation');
     expect(text).toContain('SLA');
-    expect(text).toContain('20/12/2026');
+    const slaDue = action().sla_due_at;
+    if (slaDue === null) {
+      throw new Error('sla_due_at missing from the fixture');
+    }
+    expect(text).toContain(ptDateOf(slaDue));
     expect(text).toContain('execução');
     expect(text).toContain('custo estimado');
     // D6: the estimated cost is pure text from the payload.

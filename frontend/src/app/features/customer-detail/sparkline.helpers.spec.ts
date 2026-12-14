@@ -6,6 +6,20 @@ import { entryFromListing, TimelineEntryView } from './timeline.types';
 
 type PredictionSummary = components['schemas']['PredictionSummary'];
 
+/**
+ * The dd/mm/yyyy the HOST timezone renders for an ISO instant (A9 review
+ * finding): the formatters run in the host TZ, so a hardcoded calendar
+ * date only holds for UTC hosts — a UTC-11 host renders the 09:30Z
+ * instant of 01/12 on 30/11. The Date's own local fields are the ground
+ * truth the rendered string must match, whatever the host offset.
+ */
+function ptDateOf(iso: string): string {
+  const date = new Date(iso);
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}/${month}/${date.getFullYear()}`;
+}
+
 function item(overrides: Partial<PredictionSummary> = {}): TimelineEntryView {
   return entryFromListing({
     prediction_id: '00000000-0000-0000-0000-000000000001',
@@ -56,11 +70,11 @@ describe('sparklineLayout (issue #25)', () => {
     // Probability 0.2 sits BELOW 0.8 on screen (y grows downwards).
     expect(first.cy).toBeGreaterThan(second.cy);
     expect(second.cy).toBeGreaterThan(0);
-    expect(first.title).toContain('01/12/2026');
+    expect(first.title).toContain(ptDateOf('2026-12-01T09:30:00.000000Z'));
     expect(first.title).toContain('20,0%');
     expect(second.title).toContain('80,0%');
-    expect(layout.startLabel).toBe('01/12/2026');
-    expect(layout.endLabel).toBe('10/12/2026');
+    expect(layout.startLabel).toBe(ptDateOf('2026-12-01T09:30:00.000000Z'));
+    expect(layout.endLabel).toBe(ptDateOf('2026-12-10T09:30:00Z'));
   });
 
   it('maps the threshold line and tolerates a null threshold', () => {

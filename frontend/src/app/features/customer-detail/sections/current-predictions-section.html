@@ -1,0 +1,20 @@
+<h2 class="app-sec-title">Predições vigentes</h2>
+
+@if (predictions().length > 0) {
+  @for (prediction of predictions(); track prediction.prediction_id; let index = $index) {
+    <app-prediction-card
+      [heading]="heading(index)"
+      [prediction]="prediction"
+      [factors]="factorsOf(prediction)"
+      [window]="windowOf(prediction)"
+    />
+  }
+} @else {
+  <div class="app-card app-state-card">
+    <h2>Sem predições ainda</h2>
+    <p>
+      Este cliente não entrou em nenhum lote de pontuação. Ele aparece na visão 360
+      quando houver predição vigente.
+    </p>
+  </div>
+}

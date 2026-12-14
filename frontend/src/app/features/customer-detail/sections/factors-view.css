@@ -1,0 +1,162 @@
+/* Interactive factor block (issue #25): rows, bars, waterfall, chips. */
+
+.cd-facts-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 1rem 0 0.625rem;
+}
+
+.cd-viewbar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 4px 0 10px;
+}
+
+.cd-sort-label {
+  margin-left: 10px;
+}
+
+.cd-fac-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.cd-fac-row {
+  display: grid;
+  grid-template-columns: 205px 1fr 64px;
+  gap: 12px;
+  align-items: center;
+  padding: 3px 4px;
+  font-size: 0.8rem;
+  border-radius: 6px;
+}
+
+.cd-fac-row:hover {
+  background: var(--app-focus-bg);
+}
+
+@media (max-width: 700px) {
+  .cd-fac-row {
+    grid-template-columns: 1fr 52px;
+  }
+
+  .cd-fac-row .cd-fac-value,
+  .cd-fac-row .cd-fac-name code {
+    display: none;
+  }
+}
+
+.cd-fac-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cd-fac-name b {
+  font-weight: 600;
+}
+
+.cd-fac-name code {
+  color: var(--app-text-muted);
+  font-size: 0.65rem;
+}
+
+.cd-fac-bar {
+  position: relative;
+  height: 14px;
+}
+
+.cd-fac-bar .cd-fac-axis {
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--app-surface-muted);
+}
+
+.cd-fac-bar i {
+  position: absolute;
+  top: 2px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.cd-fac-bar i.up {
+  background: var(--app-status-danger);
+}
+
+.cd-fac-bar i.down {
+  background: var(--app-status-success);
+}
+
+.cd-fac-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 0.76875rem;
+}
+
+.cd-fac-val.up {
+  color: var(--app-status-danger);
+}
+
+.cd-fac-val.down {
+  color: var(--app-status-success);
+}
+
+/* Waterfall */
+
+.cd-wf-track {
+  position: relative;
+  height: 14px;
+  background: var(--app-surface-subtle);
+  border-radius: 4px;
+}
+
+.cd-wf-track .cd-wf-zero {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 1px;
+  background: var(--app-surface-muted);
+}
+
+.cd-wf-track i {
+  position: absolute;
+  top: 2px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.cd-wf-track i.up {
+  background: var(--app-status-danger);
+}
+
+.cd-wf-track i.down {
+  background: var(--app-status-success);
+}
+
+.cd-wf-track i.base {
+  background: var(--app-surface-muted);
+}
+
+.cd-wf-track i.final {
+  background: var(--app-status-info);
+}
+
+.cd-wf-foot {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.cd-fac-caption {
+  margin: 0 0 6px;
+}

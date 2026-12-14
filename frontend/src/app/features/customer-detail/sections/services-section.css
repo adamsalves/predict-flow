@@ -1,0 +1,67 @@
+/* Services section of the 360 view (issue #25). */
+
+.cd-svc-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.cd-svc-toolbar input {
+  border: 1px solid var(--app-surface-muted);
+  border-radius: 6px;
+  padding: 5px 10px;
+  min-width: 220px;
+  background: var(--app-surface-card);
+  color: var(--app-text-primary);
+  font: inherit;
+}
+
+.cd-svc-card .app-sec-title {
+  margin-bottom: 4px;
+}
+
+.cd-attr-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px 22px;
+  margin-top: 8px;
+}
+
+@media (max-width: 760px) {
+  .cd-attr-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.cd-attr {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px dashed var(--app-surface-border);
+  padding: 4px 2px;
+  font-size: 0.7875rem;
+}
+
+.cd-attr-k {
+  color: var(--app-text-muted);
+  min-width: 0;
+}
+
+.cd-attr-k code {
+  font-size: 0.625rem;
+  color: var(--app-text-muted);
+}
+
+.cd-attr-v {
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.cd-attr-v mark {
+  background: var(--app-status-warning-bg);
+  color: var(--app-status-warning);
+  border-radius: 3px;
+}

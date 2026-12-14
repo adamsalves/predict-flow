@@ -1,8 +1,11 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
 
+import type { components } from '../types/api-schema';
 import { routes } from './app.routes';
 
 /** Minimal host so the lazy routes actually render into an outlet. */
@@ -20,7 +23,7 @@ describe('app.routes', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [TestHost],
-      providers: [provideRouter(routes)],
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
     fixture = TestBed.createComponent(TestHost);
     router = TestBed.inject(Router);
@@ -52,9 +55,26 @@ describe('app.routes', () => {
     await router.navigate(['/customers/cust-live-1']);
     await fixture.whenStable();
     fixture.detectChanges();
+    // The 360 page loads the detail through the API identity in the URL.
+    const controller = TestBed.inject(HttpTestingController);
+    const detail: components['schemas']['CustomerDetail'] = {
+      customer_id_ext: 'cust-live-1',
+      created_at: '2026-11-30T12:44:10.096841Z',
+      services: [],
+      current_predictions: [],
+      timeline: [],
+      timeline_total: 0,
+      actions: [],
+    };
+    controller
+      .expectOne('/api/v1/customers/cust-live-1?timeline_limit=10&actions_limit=10')
+      .flush(detail);
+    await fixture.whenStable();
+    fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toBe('Detalhe do cliente');
+    expect(compiled.querySelector('#sec-perfil h1')?.textContent).toBe('cust-live-1');
     expect(TestBed.inject(Title).getTitle()).toBe('Detalhe do cliente — Predict Flow');
+    controller.verify();
   });
 
   it('lazily renders the sandbox journey', async () => {

@@ -1,0 +1,28 @@
+/* Read-only retention actions section (issue #25 PR 1). */
+
+.cd-action-card .cd-action-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cd-action-what {
+  font-weight: 700;
+  font-size: 0.84375rem;
+}
+
+.cd-action-version {
+  margin-left: auto;
+  font-size: 0.6875rem;
+}
+
+.cd-action-kv {
+  margin-top: 9px;
+}
+
+@media (max-width: 800px) {
+  .cd-action-kv {
+    grid-template-columns: auto 1fr;
+  }
+}

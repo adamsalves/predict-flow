@@ -1,0 +1,102 @@
+<h2 class="app-sec-title">
+  Linha do tempo
+  <span class="app-count">
+    {{ visible().length }} de {{ timelineTotal() }} entradas
+    @if (filter() !== 'all') {
+      · filtro {{ originLabel(filter()).label }}
+    }
+  </span>
+</h2>
+<p class="app-meta">
+  cada entrada carrega os <b>fatores e o estado da época</b> — o histórico não mistura features
+  atuais com predições antigas
+</p>
+
+<app-timeline-sparkline [entries]="loadedEntries()" [threshold]="sparkThreshold()" (jump)="jumpTo($event)" />
+
+<div class="cd-tl-toolbar" role="group" aria-label="Filtrar a linha do tempo por origem">
+  @for (chip of chips(); track chip.id) {
+    <button
+      type="button"
+      class="app-chip"
+      [class.on]="filter() === chip.id"
+      [attr.aria-pressed]="filter() === chip.id ? 'true' : 'false'"
+      (click)="setFilter(chip.id)"
+    >
+      {{ chip.label }} ({{ chip.count }})
+    </button>
+  }
+</div>
+
+<div class="cd-tl-compare">
+  <button type="button" class="app-btn app-btn-sm" (click)="openCompare()" [disabled]="selected().length !== 2">
+    Comparar selecionadas ({{ selected().length }}/2)
+  </button>
+  <span class="app-meta">
+    marque “comparar” em 2 épocas · comparável só dentro do MESMO método/unidade (ADR-0018)
+  </span>
+</div>
+
+<div class="cd-tl-list">
+  @for (entry of visible(); track entry.prediction_id) {
+    <article class="cd-tl-item" [attr.data-tl-id]="entry.prediction_id" tabindex="-1">
+      <div class="cd-tl-head">
+        <span class="cd-tl-when">{{ fmt.dateTime(entry.score_at) }}</span>
+        <app-ui-badge [label]="originLabel(entry.data_origin).label" [tone]="originLabel(entry.data_origin).tone" />
+        @if (bandLabel(entry); as band) {
+          <app-ui-badge [label]="band.label" [tone]="band.tone" />
+        }
+        <b>{{ fmt.pct(entry.churn_probability) }}</b>
+        <app-ui-badge [label]="entry.is_current ? 'vigente' : 'antiga'" [tone]="entry.is_current ? 'primary' : 'slate'" />
+        <app-ui-badge [label]="outcomeLabel(entry).label" [tone]="outcomeLabel(entry).tone" />
+        @if (entry.factors !== null) {
+          <label class="cd-cmp-check">
+            <input #cmpBox type="checkbox" (change)="onToggleCompare(entry, cmpBox, cmpBox.checked)" />
+            comparar
+          </label>
+        }
+      </div>
+      <p class="app-meta">
+        modelo {{ entry.model_version }} · predição
+        <code class="app-mono">{{ entry.prediction_id }}</code>
+        @if (entry.source === 'listing') {
+          · fatores e janela não incluídos nesta listagem paginada
+        }
+      </p>
+      <details class="cd-tl-facts">
+        <summary class="cd-tl-summary">
+          Fatores desta época ({{ entry.factors?.factors.length ?? 0 }})
+          — método {{ entry.factors?.method ?? '—' }} · {{ entry.factors?.unit ?? '—' }}
+        </summary>
+        @if (entry.factors; as epochFactors) {
+          <app-factors-view [explanation]="epochFactors" [probability]="entry.churn_probability" [compact]="true" />
+        } @else {
+          <p class="app-meta">
+            Os fatores desta época não entram no contrato da listagem paginada
+            (GET /predictions) — apenas as épocas do detalhe os carregam.
+          </p>
+        }
+      </details>
+    </article>
+  } @empty {
+    <p class="app-meta">Nenhuma entrada nesta origem entre as carregadas até aqui.</p>
+  }
+</div>
+
+@if (loadMoreOrigins().length > 0) {
+  <div class="cd-tl-more">
+    @for (origin of loadMoreOrigins(); track origin) {
+      <button type="button" class="app-btn app-btn-sm" [attr.data-origin]="origin" (click)="loadMore(origin)">
+        Carregar mais · {{ originLabel(origin).label }}
+      </button>
+    }
+    <span class="app-meta">1 request por origem · página de {{ pageSize }}</span>
+  </div>
+} @else {
+  <p class="app-meta">Fim do histórico servido pela listagem — {{ timelineTotal() }} entradas no total.</p>
+}
+<p class="app-sr-only" role="status">{{ announce() }}</p>
+
+@if (compareOpen() && comparePair(); as pair) {
+  <app-compare-dialog [epochA]="pair.a" [epochB]="pair.b" (closed)="closeCompare()" />
+}

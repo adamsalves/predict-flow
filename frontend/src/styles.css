@@ -5,8 +5,8 @@
  * follows the OS through the same media query PrimeNG applies with
  * `darkModeSelector: 'system'`, so the two systems flip together.
  *
- * Values are the demo baseline (WCAG 2.2 AA contrast on card/ground pairs);
- * fine visual identity is refined per screen later (ADR-0008 sequence).
+ * Values are the demo baseline (WCAG 2.2 AA contrast on card/ground/subtle
+ * pairs); fine visual identity is refined per screen later (ADR-0008 sequence).
  */
 :root {
   /* Surfaces */
@@ -18,7 +18,15 @@
 
   /* Text */
   --app-text-primary: #0f172a;
-  --app-text-muted: #64748b;
+  /*
+   * Muted text sits on card, ground AND subtle surfaces (badges, count
+   * pills). #64748b failed AA on subtle (#f1f5f9 = 4.34:1 — the slate
+   * badge and the section-count pill); #5f6b7a clears every surface with
+   * margin: 5.43:1 on card, 5.19:1 on ground, 4.95:1 on subtle (WCAG 2.x
+   * formula, A3 review finding). The dark value below stays #94a3b8
+   * (6.96:1 card, 5.71:1 subtle).
+   */
+  --app-text-muted: #5f6b7a;
 
   /* Status */
   --app-status-success: #166534;
@@ -36,6 +44,11 @@
   --app-focus-bg-strong: #dbeafe;
   --app-focus-text: #1d4ed8;
   --app-focus-text-strong: #1e40af;
+
+  /* Probability meter of the prediction cards (A6: the high-band fill had
+   * a stray hex; the same value serves both schemes today — a dark flip
+   * only needs this line). */
+  --app-meter-high: #f59e0b;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -63,6 +76,10 @@
     --app-focus-bg-strong: rgba(96, 165, 250, 0.28);
     --app-focus-text: #bfdbfe;
     --app-focus-text-strong: #dbeafe;
+
+    /* Same value as light today (A6): declared here so a dark variant
+     * never resurrects a stray hex in a component stylesheet. */
+    --app-meter-high: #f59e0b;
   }
 }
 
@@ -70,6 +87,15 @@ body {
   margin: 0;
   background: var(--app-surface-ground);
   color: var(--app-text-primary);
+}
+
+/*
+ * Explicit font stack on the shell (issue #25 design finding, D11): the app
+ * never declared a font-family, so the screen fell back to the browser
+ * default instead of the ratified prototype typography.
+ */
+html {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 /* Visible keyboard focus everywhere, including inside PrimeNG components. */
@@ -100,4 +126,263 @@ body {
 .app-page p {
   margin: 0;
   color: var(--app-text-muted);
+}
+
+/*
+ * Shared view primitives of the feature screens (issue #25, ADR-0008): the
+ * card/chip/badge/kv/state vocabulary of the ratified prototype, expressed
+ * on the semantic tokens so every section renders the same shapes without
+ * per-component duplication.
+ */
+.app-card {
+  background: var(--app-surface-card);
+  border: 1px solid var(--app-surface-border);
+  border-radius: 0.5rem;
+  padding: 1.25rem 1.5rem;
+}
+
+.app-card + .app-card {
+  margin-top: 0.9rem;
+}
+
+.app-sec-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 0 0 0.625rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--app-text-muted);
+}
+
+.app-sec-title .app-count {
+  background: var(--app-surface-subtle);
+  border: 1px solid var(--app-surface-border);
+  border-radius: 99px;
+  padding: 1px 8px;
+  font-size: 0.65rem;
+  letter-spacing: 0;
+}
+
+.app-meta {
+  color: var(--app-text-muted);
+  font-size: 0.8125rem;
+}
+
+.app-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.6875rem;
+}
+
+.app-divider {
+  height: 1px;
+  background: var(--app-surface-border);
+  margin: 0.875rem 0;
+}
+
+.app-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 99px;
+  padding: 2px 10px;
+  font-size: 0.71875rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.app-badge-slate {
+  background: var(--app-surface-subtle);
+  color: var(--app-text-muted);
+  border-color: var(--app-surface-border);
+}
+
+.app-badge-success {
+  background: var(--app-status-success-bg);
+  color: var(--app-status-success);
+}
+
+.app-badge-warning {
+  background: var(--app-status-warning-bg);
+  color: var(--app-status-warning);
+}
+
+.app-badge-danger {
+  background: var(--app-status-danger-bg);
+  color: var(--app-status-danger);
+}
+
+.app-badge-info {
+  background: var(--app-status-info-bg);
+  color: var(--app-status-info);
+}
+
+.app-badge-primary {
+  background: var(--app-focus-bg);
+  color: var(--app-focus-text-strong);
+}
+
+.app-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--app-status-info);
+  box-shadow: 0 0 0 3px var(--app-focus-bg-strong);
+}
+
+.app-chip {
+  border: 1px solid var(--app-surface-muted);
+  background: var(--app-surface-card);
+  color: var(--app-text-muted);
+  border-radius: 99px;
+  padding: 3px 11px;
+  font-size: 0.7375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.app-chip:hover {
+  background: var(--app-surface-subtle);
+  color: var(--app-text-primary);
+}
+
+.app-chip.on {
+  background: var(--app-focus-bg-strong);
+  color: var(--app-focus-text-strong);
+  border-color: transparent;
+}
+
+.app-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--app-surface-muted);
+  background: var(--app-surface-card);
+  color: var(--app-text-primary);
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.app-btn:hover {
+  background: var(--app-surface-subtle);
+}
+
+.app-btn-primary {
+  background: var(--app-focus-bg-strong);
+  border-color: var(--app-focus-ring-color);
+  color: var(--app-focus-text-strong);
+}
+
+.app-btn-sm {
+  padding: 4px 10px;
+  font-size: 0.78125rem;
+}
+
+.app-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.app-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  font-size: 0.8125rem;
+  margin: 0;
+}
+
+.app-kv dt {
+  color: var(--app-text-muted);
+}
+
+.app-kv dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-note-box {
+  display: flex;
+  gap: 9px;
+  background: var(--app-status-info-bg);
+  color: var(--app-status-info);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 0.76875rem;
+  margin-top: 0.75rem;
+  align-items: flex-start;
+}
+
+.app-note-box details {
+  margin-top: 4px;
+}
+
+.app-note-box summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.app-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.app-state-card {
+  text-align: center;
+  padding: 2.6rem 1.5rem;
+}
+
+.app-state-card h2 {
+  margin: 8px 0 4px;
+  font-size: 1.05rem;
+}
+
+.app-state-card p {
+  color: var(--app-text-muted);
+  margin: 0 auto;
+  max-width: 46ch;
+}
+
+.app-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--app-surface-muted);
+  border-radius: 6px;
+}
+
+.app-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  animation: app-shimmer 1.4s infinite;
+}
+
+@media (prefers-color-scheme: dark) {
+  .app-skeleton::after {
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.09), transparent);
+  }
+}
+
+@keyframes app-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-skeleton::after {
+    animation: none;
+  }
 }

@@ -1,13 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 
-import { CustomerDetailPage } from './customer-detail/customer-detail-page';
 import { SandboxPage } from './sandbox/sandbox-page';
 import { WorklistPage } from './worklist/worklist-page';
 
 describe('placeholder screens', () => {
+  // The customer detail journey is a real screen now (issue #25): its spec
+  // lives in the feature. The remaining journeys stay placeholders (#20/#13).
   const cases = [
     { component: WorklistPage, title: 'Fila de trabalho' },
-    { component: CustomerDetailPage, title: 'Detalhe do cliente' },
     { component: SandboxPage, title: 'Sandbox' },
   ];
 

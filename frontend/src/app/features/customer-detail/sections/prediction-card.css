@@ -1,0 +1,89 @@
+/* One current-prediction card of the 360 view (issue #25). */
+
+.cd-pred-grid {
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  .cd-pred-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cd-prob-num {
+  font-size: 2.2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-prob-cap {
+  margin: 4px 0 0;
+}
+
+/* Probability meter with the threshold marker */
+
+.cd-meter-wrap {
+  position: relative;
+  margin-top: 10px;
+}
+
+.cd-meter {
+  height: 10px;
+  border-radius: 99px;
+  background: var(--app-surface-muted);
+  overflow: visible;
+  position: relative;
+}
+
+.cd-meter i {
+  display: block;
+  height: 100%;
+  border-radius: 99px 0 0 99px;
+  background: var(--app-focus-ring-color);
+}
+
+.cd-meter.risk i {
+  background: var(--app-meter-high);
+}
+
+.cd-meter-thr {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--app-text-primary);
+  opacity: 0.55;
+}
+
+.cd-meter-tip {
+  position: absolute;
+  top: -34px;
+  transform: translateX(-50%);
+  background: var(--app-surface-card);
+  border: 1px solid var(--app-surface-border);
+  border-radius: 6px;
+  font-size: 0.6875rem;
+  padding: 3px 8px;
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.18);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+  white-space: nowrap;
+  z-index: 2;
+}
+
+.cd-meter-wrap:hover .cd-meter-tip,
+.cd-meter-wrap:focus-within .cd-meter-tip {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-meter-tip {
+    transition: none;
+  }
+}

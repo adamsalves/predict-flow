@@ -209,6 +209,82 @@ describe('TimelineSection (issue #25)', () => {
     expect(document.activeElement?.tagName).toBe('SUMMARY');
   });
 
+  it('selects two factor epochs for comparison and opens the diff dialog', async () => {
+    const { el, fixture } = setup([
+      entry({ prediction_id: '00000000-0000-0000-0000-000000000002', score_at: '2026-12-10T09:30:00.000000Z' }),
+      entry({ prediction_id: '00000000-0000-0000-0000-000000000003', score_at: '2026-09-02T09:30:00.000000Z' }),
+      entry(),
+    ]);
+    const boxes = Array.from(el.querySelectorAll<HTMLInputElement>('.cd-cmp-check input'));
+    expect(boxes).toHaveLength(3);
+    boxes[0].click();
+    await fixture.whenStable();
+    expect(el.querySelector('.cd-tl-compare button')?.textContent).toContain('1/2');
+    boxes[1].click();
+    await fixture.whenStable();
+    // A third selection is ignored while two are already selected: the box
+    // snaps back unchecked through the [checked] binding.
+    boxes[2].click();
+    await fixture.whenStable();
+    expect(el.querySelector('.cd-tl-compare button')?.textContent).toContain('2/2');
+    expect(boxes[2].checked).toBe(false);
+    const compareButton = el.querySelector<HTMLButtonElement>('.cd-tl-compare button');
+    expect(compareButton?.disabled).toBe(false);
+    compareButton?.click();
+    await fixture.whenStable();
+    expect(el.querySelector('app-compare-dialog')).not.toBeNull();
+    expect(el.querySelector('app-compare-dialog')?.textContent).toContain('MESMO método/unidade');
+  });
+
+  it('hides the comparison checkbox for factor-less listing epochs', () => {
+    const detail = entry();
+    const listing: TimelineEntryView = { ...detail, factors: null, source: 'listing' };
+    const { el } = setup([detail, listing], 2);
+    expect(el.querySelectorAll('.cd-cmp-check input')).toHaveLength(1);
+  });
+
+  it('closes the dialog keeping the selection and resets on a new detail', async () => {
+    const { el, fixture } = setup([
+      entry({ prediction_id: '00000000-0000-0000-0000-000000000002', score_at: '2026-12-10T09:30:00.000000Z' }),
+      entry(),
+    ]);
+    const boxes = Array.from(el.querySelectorAll<HTMLInputElement>('.cd-cmp-check input'));
+    boxes[0].click();
+    boxes[1].click();
+    await fixture.whenStable();
+    el.querySelector<HTMLButtonElement>('.cd-tl-compare button')?.click();
+    await fixture.whenStable();
+    expect(el.querySelector('app-compare-dialog')).not.toBeNull();
+    // Escape closes without dropping the selection.
+    el.querySelector('.cd-overlay')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+    expect(el.querySelector('app-compare-dialog')).toBeNull();
+    expect(el.querySelector('.cd-tl-compare button')?.textContent).toContain('2/2');
+    // A new detail load resets the selection and closes the dialog.
+    fixture.componentRef.setInput('detailEntries', [entry()]);
+    await fixture.whenStable();
+    expect(el.querySelector('.cd-tl-compare button')?.textContent).toContain('0/2');
+  });
+
+  it('drops the open dialog when the pair shrinks below two epochs', async () => {
+    const { el, fixture } = setup([
+      entry({ prediction_id: '00000000-0000-0000-0000-000000000002', score_at: '2026-12-10T09:30:00.000000Z' }),
+      entry(),
+    ]);
+    const boxes = Array.from(el.querySelectorAll<HTMLInputElement>('.cd-cmp-check input'));
+    boxes[0].click();
+    boxes[1].click();
+    await fixture.whenStable();
+    el.querySelector<HTMLButtonElement>('.cd-tl-compare button')?.click();
+    await fixture.whenStable();
+    expect(el.querySelector('app-compare-dialog')).not.toBeNull();
+    // Unchecking one epoch closes the diff (the pair needs exactly two).
+    boxes[1].click();
+    await fixture.whenStable();
+    expect(el.querySelector('app-compare-dialog')).toBeNull();
+    expect(el.querySelector('.cd-tl-compare button')?.textContent).toContain('1/2');
+  });
+
   it('throws honestly when an epoch loses its expander or summary', () => {
     const { fixture, el } = setup([entry()]);
     const item = fixture.componentInstance.elementFor('00000000-0000-0000-0000-000000000001');

@@ -8,6 +8,23 @@
   margin: 4px 0 10px;
 }
 
+.cd-tl-compare {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 4px 0 10px;
+}
+
+.cd-cmp-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.71875rem;
+  color: var(--app-text-muted);
+  cursor: pointer;
+}
+
 .cd-tl-list {
   display: flex;
   flex-direction: column;

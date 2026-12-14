@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  OnChanges,
+  SimpleChanges,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 
 import { formatDateTime, formatPct } from '../format';
 import { bandChip, ORIGIN_LABEL } from '../labels';
@@ -7,6 +17,7 @@ import { filterByOrigin, mergeTimeline, OriginFilter, originCounts } from '../ti
 import { TimelineEntryView } from '../timeline.types';
 import { REDUCED_MOTION } from '../ui/count-up';
 import { UiBadge } from '../ui/badge';
+import { CompareDialog } from './compare-dialog';
 import { FactorsView } from './factors-view';
 import { TimelineSparkline } from './timeline-sparkline';
 
@@ -19,11 +30,11 @@ import { TimelineSparkline } from './timeline-sparkline';
 @Component({
   selector: 'app-timeline-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [UiBadge, FactorsView, TimelineSparkline],
+  imports: [UiBadge, FactorsView, TimelineSparkline, CompareDialog],
   templateUrl: './timeline-section.html',
   styleUrl: './timeline-section.css',
 })
-export class TimelineSection {
+export class TimelineSection implements OnChanges {
   /** The detail's timeline entries (the initial bounded window). */
   readonly detailEntries = input.required<TimelineEntryView[]>();
   /** The complete-history size reported by the detail (timeline_total). */
@@ -32,12 +43,14 @@ export class TimelineSection {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly reduced = inject(REDUCED_MOTION);
 
-  // Explicit local state: epochs loaded beyond the first page and the filter.
-  // The expander open/closed state is the native <details> state — the jump
-  // opens it imperatively (one-way bindings would fight the analyst's own
-  // toggles through Angular's dirty check).
+  // Explicit local state: epochs loaded beyond the first page, the filter,
+  // the comparison selection and the modal. The expander open/closed state is
+  // the native <details> state — the jump opens it imperatively (one-way
+  // bindings would fight the analyst's own toggles through the dirty check).
   protected readonly extras = signal<TimelineEntryView[]>([]);
   protected readonly filter = signal<OriginFilter>('all');
+  protected readonly selected = signal<TimelineEntryView[]>([]);
+  protected readonly compareOpen = signal(false);
 
   protected readonly fmt = { dateTime: formatDateTime, pct: formatPct };
 
@@ -61,6 +74,51 @@ export class TimelineSection {
 
   protected setFilter(filter: OriginFilter): void {
     this.filter.set(filter);
+  }
+
+  /** Epoch selection reset when a new detail arrives (ngOnChanges). */
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['detailEntries'] !== undefined && !changes['detailEntries'].firstChange) {
+      this.selected.set([]);
+      this.compareOpen.set(false);
+    }
+  }
+
+  /**
+   * Comparison selection (at most two, the comparison is pairwise). The
+   * checkbox is uncontrolled: a rejected third selection snaps its own box
+   * back — a [checked] binding would lose the write to Angular's dirty check
+   * after the model rejected the change.
+   */
+  protected onToggleCompare(entry: TimelineEntryView, box: HTMLInputElement, checked: boolean): void {
+    if (!checked) {
+      this.selected.update((current) => current.filter((selected) => selected !== entry));
+      return;
+    }
+    if (this.selected().length >= 2) {
+      box.checked = false;
+      return;
+    }
+    this.selected.update((current) => [...current, entry]);
+  }
+
+  /** The pair to compare, or null while fewer than two epochs are selected. */
+  protected readonly comparePair = computed<{ a: TimelineEntryView; b: TimelineEntryView } | null>(
+    () => {
+      const selected = this.selected();
+      if (selected.length !== 2) {
+        return null;
+      }
+      return { a: selected[0], b: selected[1] };
+    },
+  );
+
+  protected openCompare(): void {
+    this.compareOpen.set(true);
+  }
+
+  protected closeCompare(): void {
+    this.compareOpen.set(false);
   }
 
   /** Threshold line of the sparkline: the newest loaded epoch's. */

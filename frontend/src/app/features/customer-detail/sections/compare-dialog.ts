@@ -10,7 +10,7 @@ import {
   output,
 } from '@angular/core';
 
-import { CompareRow, compareEpochs } from '../compare.helpers';
+import { CompareRow, canCompareEpochs, compareEpochs } from '../compare.helpers';
 import { formatDateTime, formatPct } from '../format';
 import { ORIGIN_LABEL } from '../labels';
 import { TimelineEntryView } from '../timeline.types';
@@ -110,7 +110,11 @@ export class CompareDialog implements OnDestroy {
         unit: a?.unit ?? null,
       };
     }
-    if (a.method !== b.method || a.unit !== b.unit) {
+    // The comparability rule lives in ONE place (canCompareEpochs,
+    // ADR-0018): the dialog used to re-implement it inline while the helper
+    // stayed dead code (A11 review finding). With both epochs present the
+    // helper is exactly the method/unit check.
+    if (!canCompareEpochs(a, b)) {
       return {
         rows: null,
         error: `Método/unidade diferentes (${a.method}·${a.unit} vs ${b.method}·${b.unit}) — ADR-0018: contribuições de métodos/unidades diferentes não são comparáveis.`,

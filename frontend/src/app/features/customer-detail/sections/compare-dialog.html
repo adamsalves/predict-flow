@@ -1,0 +1,64 @@
+<div class="cd-overlay" tabindex="-1" (keydown.escape)="close()">
+  <div class="cd-dialog" role="dialog" aria-modal="true" aria-labelledby="cmp-title" tabindex="-1">
+    <h2 id="cmp-title">Comparação de épocas</h2>
+    <p class="app-meta">
+      {{ fmt.dateTime(epochA().score_at) }}
+      ({{ originLabel(epochA().data_origin).label }}, {{ fmt.pct(epochA().churn_probability) }})
+      vs
+      {{ fmt.dateTime(epochB().score_at) }}
+      ({{ originLabel(epochB().data_origin).label }}, {{ fmt.pct(epochB().churn_probability) }})
+    </p>
+
+    @if (state().rows; as rows) {
+        <p class="app-meta">
+          método <b>{{ state().method }}</b> · unidade <b>{{ state().unit }}</b>
+          — comparáveis porque é o MESMO método/unidade (ADR-0018)
+        </p>
+        <table class="cd-cmp-grid">
+          <thead>
+            <tr>
+              <th scope="col">feature</th>
+              <th scope="col">valor (A)</th>
+              <th scope="col">contrib. A</th>
+              <th scope="col">valor (B)</th>
+              <th scope="col">contrib. B</th>
+              <th scope="col">Δ</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows; track row.feature) {
+              <tr>
+                <td>
+                  {{ row.label }}
+                  <br />
+                  <code class="app-mono">{{ row.feature }}</code>
+                </td>
+                <td>{{ row.valueA }}</td>
+                <td class="num">{{ row.contribA }}</td>
+                <td>{{ row.valueB }}</td>
+                <td class="num">{{ row.contribB }}</td>
+                <td
+                  class="num"
+                  [class.delta-up]="row.tone === 'up'"
+                  [class.delta-down]="row.tone === 'down'"
+                  [class.dim]="row.tone === 'dim'"
+                >
+                  {{ row.deltaLabel }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <p class="app-meta">
+          Δ vermelho = empurra para churn na época B; verde = afasta.
+          <b>Preditivo ≠ causal</b>: nada aqui diz o que causou a mudança.
+        </p>
+    } @else {
+        <p class="cd-cmp-error app-meta">{{ state().error }}</p>
+    }
+
+    <div class="cd-dialog-actions">
+      <button type="button" class="app-btn" (click)="close()">Fechar</button>
+    </div>
+  </div>
+</div>

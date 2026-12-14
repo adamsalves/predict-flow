@@ -1,0 +1,82 @@
+/* Epoch comparison modal (issue #25). */
+
+.cd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(2, 6, 23, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.cd-dialog {
+  background: var(--app-surface-card);
+  border: 1px solid var(--app-surface-border);
+  border-radius: 10px;
+  width: min(680px, 100%);
+  max-height: 88vh;
+  overflow: auto;
+  padding: 20px 22px;
+  box-shadow: 0 24px 60px rgba(2, 6, 23, 0.35);
+}
+
+.cd-dialog h2 {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+}
+
+.cd-cmp-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  margin-top: 10px;
+}
+
+.cd-cmp-grid th {
+  text-align: left;
+  color: var(--app-text-muted);
+  font-weight: 600;
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--app-surface-border);
+}
+
+.cd-cmp-grid td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--app-surface-border);
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-cmp-grid td.num,
+.cd-cmp-grid th.num {
+  text-align: right;
+}
+
+.cd-cmp-grid td.delta-up {
+  color: var(--app-status-danger);
+  font-weight: 700;
+}
+
+.cd-cmp-grid td.delta-down {
+  color: var(--app-status-success);
+  font-weight: 700;
+}
+
+.cd-cmp-grid td.dim {
+  color: var(--app-text-muted);
+}
+
+.cd-cmp-error {
+  margin-top: 10px;
+  color: var(--app-status-warning);
+}
+
+.cd-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}

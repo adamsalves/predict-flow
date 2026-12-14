@@ -22,3 +22,8 @@ htmlcov/
 # Tool caches
 .mypy_cache/
 .ruff_cache/
+
+# Local-only study artifact (codegen flow diagram, issue #11) — never commit
+/docs/codegen-flow.html
+# Local-only design prototypes (customer detail screen, issue #25) — never commit
+/docs/customer-detail-prototype*.html

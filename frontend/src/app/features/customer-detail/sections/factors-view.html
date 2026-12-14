@@ -33,13 +33,41 @@
   </div>
   <div class="cd-viewbar" role="group" aria-label="Modo de visualização dos fatores">
     <span class="app-meta">visão</span>
-    <button type="button" class="app-chip" [class.on]="view() === 'barras'" (click)="setView('barras')">barras</button>
-    <button type="button" class="app-chip" [class.on]="view() === 'cascata'" (click)="setView('cascata')">
+    <button
+      type="button"
+      class="app-chip"
+      [class.on]="view() === 'barras'"
+      [attr.aria-pressed]="view() === 'barras' ? 'true' : 'false'"
+      (click)="setView('barras')"
+    >
+      barras
+    </button>
+    <button
+      type="button"
+      class="app-chip"
+      [class.on]="view() === 'cascata'"
+      [attr.aria-pressed]="view() === 'cascata' ? 'true' : 'false'"
+      (click)="setView('cascata')"
+    >
       cascata (base → saída)
     </button>
     <span class="app-meta cd-sort-label">ordem</span>
-    <button type="button" class="app-chip" [class.on]="sort() === 'payload'" (click)="setSort('payload')">payload</button>
-    <button type="button" class="app-chip" [class.on]="sort() === 'magnitude'" (click)="setSort('magnitude')">
+    <button
+      type="button"
+      class="app-chip"
+      [class.on]="sort() === 'payload'"
+      [attr.aria-pressed]="sort() === 'payload' ? 'true' : 'false'"
+      (click)="setSort('payload')"
+    >
+      payload
+    </button>
+    <button
+      type="button"
+      class="app-chip"
+      [class.on]="sort() === 'magnitude'"
+      [attr.aria-pressed]="sort() === 'magnitude' ? 'true' : 'false'"
+      (click)="setSort('magnitude')"
+    >
       por contribuição
     </button>
   </div>

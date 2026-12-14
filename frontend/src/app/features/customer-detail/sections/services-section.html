@@ -6,13 +6,31 @@
 @if (services().length > 0) {
   <div class="cd-svc-toolbar">
     <span class="app-meta">filtrar</span>
-    <button type="button" class="app-chip" [class.on]="filter() === 'all'" (click)="setFilter('all')">
+    <button
+      type="button"
+      class="app-chip"
+      [class.on]="filter() === 'all'"
+      [attr.aria-pressed]="filter() === 'all' ? 'true' : 'false'"
+      (click)="setFilter('all')"
+    >
       todos
     </button>
-    <button type="button" class="app-chip" [class.on]="filter() === 'num'" (click)="setFilter('num')">
+    <button
+      type="button"
+      class="app-chip"
+      [class.on]="filter() === 'num'"
+      [attr.aria-pressed]="filter() === 'num' ? 'true' : 'false'"
+      (click)="setFilter('num')"
+    >
       numéricos
     </button>
-    <button type="button" class="app-chip" [class.on]="filter() === 'text'" (click)="setFilter('text')">
+    <button
+      type="button"
+      class="app-chip"
+      [class.on]="filter() === 'text'"
+      [attr.aria-pressed]="filter() === 'text' ? 'true' : 'false'"
+      (click)="setFilter('text')"
+    >
       categóricos
     </button>
     <label class="app-meta" for="svc-search">Buscar atributo</label>

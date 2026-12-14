@@ -151,9 +151,24 @@ describe('TimelineSection (issue #25)', () => {
     if (!chip) {
       throw new Error('prospectivo chip not found');
     }
+    // Mutant M-tl-chip-pressed: dropping aria-pressed fails this assert.
+    expect(chips.map((candidate) => candidate.getAttribute('aria-pressed'))).toEqual([
+      'true',
+      'false',
+      'false',
+      'false',
+      'false',
+    ]);
     chip.click();
     fixture.detectChanges();
     expect(el.querySelectorAll('.cd-tl-item')).toHaveLength(1);
+    expect(chips.map((candidate) => candidate.getAttribute('aria-pressed'))).toEqual([
+      'false',
+      'false',
+      'false',
+      'false',
+      'true',
+    ]);
     const counter = el.querySelector('.app-sec-title .app-count')?.textContent ?? '';
     expect(counter).toContain('1 de 2 entradas');
     expect(counter).toContain('· filtro prospectivo (ao vivo)');

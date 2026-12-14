@@ -16,7 +16,13 @@
 
 <div class="cd-tl-toolbar" role="group" aria-label="Filtrar a linha do tempo por origem">
   @for (chip of chips(); track chip.id) {
-    <button type="button" class="app-chip" [class.on]="filter() === chip.id" (click)="setFilter(chip.id)">
+    <button
+      type="button"
+      class="app-chip"
+      [class.on]="filter() === chip.id"
+      [attr.aria-pressed]="filter() === chip.id ? 'true' : 'false'"
+      (click)="setFilter(chip.id)"
+    >
       {{ chip.label }} ({{ chip.count }})
     </button>
   }

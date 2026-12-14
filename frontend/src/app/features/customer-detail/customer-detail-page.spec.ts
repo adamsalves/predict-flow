@@ -306,6 +306,10 @@ describe('CustomerDetailPage (issue #25)', () => {
       );
       expect(chips[1]?.classList.contains('on')).toBe(true);
       expect(chips[0]?.classList.contains('on')).toBe(false);
+      // Mutant M-nav-chip-current: dropping aria-current fails this assert
+      // (the scrollspy highlight is programmatic state, WCAG 4.1.2).
+      expect(chips[1]?.getAttribute('aria-current')).toBe('true');
+      expect(chips[0]?.getAttribute('aria-current')).toBeNull();
       // A non-intersecting entry never steals the active chip.
       const profile = (fixture.nativeElement as HTMLElement).querySelector('#sec-perfil');
       callbacks[0]?.([{ isIntersecting: false, target: profile as Element }]);

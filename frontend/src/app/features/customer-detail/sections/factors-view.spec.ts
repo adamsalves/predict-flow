@@ -66,10 +66,16 @@ describe('FactorsView (view + sort chips)', () => {
   it('switches to the waterfall and back to the bars', () => {
     const { fixture, el } = setup();
     const chips = Array.from(el.querySelectorAll<HTMLButtonElement>('.cd-viewbar .app-chip'));
+    // Mutant M-fac-chip-pressed: dropping aria-pressed fails this assert
+    // (both chip groups expose their state programmatically).
+    expect(chips[0]?.getAttribute('aria-pressed')).toBe('true');
+    expect(chips[1]?.getAttribute('aria-pressed')).toBe('false');
     const cascadeChip = chips.find((chip) => chip.textContent?.includes('cascata'));
     cascadeChip?.click();
     fixture.detectChanges();
     expect(cascadeChip?.classList.contains('on')).toBe(true);
+    expect(cascadeChip?.getAttribute('aria-pressed')).toBe('true');
+    expect(chips[0]?.getAttribute('aria-pressed')).toBe('false');
     expect(el.querySelector('.cd-wf-track')).not.toBeNull();
     const texts = Array.from(el.querySelectorAll('.cd-fac-row')).map((row) => row.textContent ?? '');
     expect(texts[0]).toContain('Base do modelo');

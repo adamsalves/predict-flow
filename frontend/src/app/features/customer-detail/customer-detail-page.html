@@ -13,6 +13,7 @@
       type="button"
       class="app-chip"
       [class.on]="activeSection() === section.id"
+      [attr.aria-current]="activeSection() === section.id ? 'true' : null"
       (click)="scrollToSection(section.id)"
     >
       {{ section.label }}

@@ -57,8 +57,12 @@ describe('ServicesSection (issue #25)', () => {
   it('filters numeric attributes by chip and updates the counter', () => {
     const { el, fixture } = setup([snapshot()]);
     const chips = Array.from(el.querySelectorAll<HTMLButtonElement>('.cd-svc-toolbar .app-chip'));
+    // Mutant M-svc-chip-pressed: dropping aria-pressed fails this assert
+    // (the filter state is programmatic, not just a visual class).
+    expect(chips.map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
     chips.find((chip) => chip.textContent?.trim() === 'numéricos')?.click();
     fixture.detectChanges();
+    expect(chips.map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
     const attrs = el.querySelectorAll('.cd-attr');
     expect(attrs).toHaveLength(2);
     expect(attrs[0].textContent).toContain('tenure');

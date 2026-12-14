@@ -120,11 +120,23 @@ describe('FactorsView (compact timeline variant)', () => {
   it('renders rows only: no chips, no waterfall, honest caption', () => {
     const { el } = setup(true);
     expect(el.querySelector('.cd-viewbar')).toBeNull();
-    expect(el.querySelector('.app-note-box')).toBeNull();
     expect(el.querySelector('.cd-fac-caption')?.textContent).toContain('preditivo ≠ causal');
     expect(el.querySelector('.cd-fac-caption')?.textContent).toContain('log_odds');
     const rows = el.querySelectorAll('.cd-fac-row');
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).not.toContain('valor:');
+  });
+
+  it('keeps the payload interpretation note reachable in the compact variant', () => {
+    // Mutant M-fac-compact-note: moving the note-box back inside the
+    // non-compact branch hides the payload note inside every timeline
+    // expander — the A10 review finding.
+    const { el } = setup(true);
+    const note = el.querySelector('.app-note-box');
+    expect(note).not.toBeNull();
+    expect(note?.textContent).toContain('Preditivo ≠ causal');
+    expect(note?.querySelector('details')?.textContent).toContain(
+      'Contributions explain this model predictive output.',
+    );
   });
 });

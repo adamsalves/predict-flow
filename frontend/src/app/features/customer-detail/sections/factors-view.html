@@ -121,16 +121,16 @@
       </span>
     </div>
   }
-
-  <div class="app-note-box">
-    <span aria-hidden="true">ⓘ</span>
-    <div>
-      <b>Preditivo ≠ causal.</b> Contribuições explicam a saída preditiva do modelo para este cliente;
-      não são causas de churn e não estimam o efeito de nenhuma ação de retenção.
-      <details>
-        <summary>Nota original do payload</summary>
-        <div class="app-meta">{{ explanation().interpretation_note }}</div>
-      </details>
-    </div>
-  </div>
 }
+
+<div class="app-note-box">
+  <span aria-hidden="true">ⓘ</span>
+  <div>
+    <b>Preditivo ≠ causal.</b> Contribuições explicam a saída preditiva do modelo para este cliente;
+    não são causas de churn e não estimam o efeito de nenhuma ação de retenção.
+    <details>
+      <summary>Nota original do payload</summary>
+      <div class="app-meta">{{ explanation().interpretation_note }}</div>
+    </details>
+  </div>
+</div>

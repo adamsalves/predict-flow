@@ -12,7 +12,9 @@ type LocalExplanation = components['schemas']['LocalExplanation'];
  * the always-visible predictive-not-causal note. Everything rendered comes
  * from the payload's LocalExplanation — the final probability badge shows
  * the payload `churn_probability` (calibration), never `output_value`.
- * `compact` renders the timeline variant: rows only, no interaction chips.
+ * `compact` renders the timeline variant: rows only, no interaction chips —
+ * the payload's interpretation note renders in BOTH variants (A10 review
+ * finding: it was unreachable inside the timeline expanders).
  */
 @Component({
   selector: 'app-factors-view',

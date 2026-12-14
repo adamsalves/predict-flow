@@ -16,6 +16,14 @@
   margin: 4px 0 10px;
 }
 
+.cd-tl-more {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
 .cd-cmp-check {
   display: inline-flex;
   align-items: center;

@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import type { components } from '../../../../types/api-schema';
@@ -56,13 +58,57 @@ function setup(
 ): {
   el: HTMLElement;
   fixture: ComponentFixture<TimelineSection>;
+  controller: HttpTestingController;
 } {
-  TestBed.configureTestingModule({ imports: [TimelineSection], providers });
+  TestBed.configureTestingModule({
+    imports: [TimelineSection],
+    providers: [provideHttpClient(), provideHttpClientTesting(), ...providers],
+  });
   const fixture = TestBed.createComponent(TimelineSection);
   fixture.componentRef.setInput('detailEntries', entries);
   fixture.componentRef.setInput('timelineTotal', total);
+  fixture.componentRef.setInput('customerIdExt', '0003-MKNFE');
   fixture.detectChanges();
-  return { el: fixture.nativeElement as HTMLElement, fixture };
+  return {
+    el: fixture.nativeElement as HTMLElement,
+    fixture,
+    controller: TestBed.inject(HttpTestingController),
+  };
+}
+
+/** A listing page body with N summary items (loader for the specs). */
+function listingPage(count: number): {
+  items: unknown[];
+  total: number;
+  limit: number;
+  offset: number;
+} {
+  return {
+    items: Array.from({ length: count }, (_, index) => ({
+      prediction_id: `00000000-0000-0000-0000-1${String(index).padStart(11, '0')}`,
+      customer_id_ext: '0003-MKNFE',
+      model_version: 'v1',
+      data_origin: 'historical_test',
+      score_at: `2026-01-${String(index + 1).padStart(2, '0')}T09:30:00.000000Z`,
+      churn_probability: 0.5,
+      decision_threshold: 0.34,
+      risk_band: 'low',
+      is_current: false,
+      outcome: {
+        actual_churn: null,
+        outcome_origin: null,
+        outcome_recorded_by: null,
+        outcome_observed_at: null,
+        outcome_recorded_at: null,
+        outcome_updated_at: null,
+        censored_at: null,
+        outcome_version: 1,
+      },
+    })),
+    total: count,
+    limit: 10,
+    offset: 0,
+  };
 }
 
 describe('TimelineSection (issue #25)', () => {
@@ -283,6 +329,134 @@ describe('TimelineSection (issue #25)', () => {
     await fixture.whenStable();
     expect(el.querySelector('app-compare-dialog')).toBeNull();
     expect(el.querySelector('.cd-tl-compare button')?.textContent).toContain('1/2');
+  });
+
+  it('loads the next page of one origin and keeps keyboard focus', async () => {
+    const { el, fixture, controller } = setup([entry()], 11);
+    const button = el.querySelector<HTMLButtonElement>('.cd-tl-more button[data-origin="historical_test"]');
+    if (!button) {
+      throw new Error('load-more button for historical_test missing');
+    }
+    button.focus();
+    button.click();
+    const req = controller.expectOne(
+      '/api/v1/predictions?customer_id_ext=0003-MKNFE&origin=historical_test&limit=10&offset=0',
+    );
+    req.flush({
+      items: Array.from({ length: 10 }, (_, index) => ({
+        prediction_id: `00000000-0000-0000-0000-1${String(index).padStart(11, '0')}`,
+        customer_id_ext: '0003-MKNFE',
+        model_version: 'v1',
+        data_origin: 'historical_test',
+        score_at: `2026-01-${String(index + 1).padStart(2, '0')}T09:30:00.000000Z`,
+        churn_probability: 0.5,
+        decision_threshold: 0.34,
+        risk_band: 'low',
+        is_current: false,
+        outcome: {
+          actual_churn: null,
+          outcome_origin: null,
+          outcome_recorded_by: null,
+          outcome_observed_at: null,
+          outcome_recorded_at: null,
+          outcome_updated_at: null,
+          censored_at: null,
+          outcome_version: 1,
+        },
+      })),
+    });
+    await fixture.whenStable();
+    expect(el.querySelectorAll('.cd-tl-item')).toHaveLength(11);
+    expect(el.querySelector('.app-sr-only')?.textContent).toContain('10 entradas adicionais');
+    // Focus stayed on the button (it never disables; re-entrant clicks are
+    // ignored by the phase guard).
+    expect(document.activeElement).toBe(button);
+    controller.verify();
+  });
+
+  it('ignores re-entrant clicks while a page is loading', async () => {
+    const { el, fixture, controller } = setup([entry()], 21);
+    const button = el.querySelector<HTMLButtonElement>('.cd-tl-more button[data-origin="historical_test"]');
+    if (!button) {
+      throw new Error('load-more button missing');
+    }
+    button.click();
+    button.click();
+    controller.expectOne(
+      '/api/v1/predictions?customer_id_ext=0003-MKNFE&origin=historical_test&limit=10&offset=0',
+    ).flush(listingPage(10));
+    controller.verify();
+    await fixture.whenStable();
+    expect(el.querySelectorAll('.cd-tl-item')).toHaveLength(11);
+  });
+
+  it('exhausts an origin when the served page is short', async () => {
+    const { el, fixture, controller } = setup([entry()], 4);
+    const button = el.querySelector<HTMLButtonElement>('.cd-tl-more button[data-origin="historical_test"]');
+    if (!button) {
+      throw new Error('load-more button missing');
+    }
+    button.click();
+    controller
+      .expectOne(
+        '/api/v1/predictions?customer_id_ext=0003-MKNFE&origin=historical_test&limit=10&offset=0',
+      )
+      .flush(listingPage(3));
+    await fixture.whenStable();
+    expect(el.querySelectorAll('.cd-tl-item')).toHaveLength(4);
+    expect(el.querySelector('.app-sr-only')?.textContent).toContain('3 entradas adicionais');
+    // A short page exhausts the origin: its button leaves the row.
+    const remaining = Array.from(el.querySelectorAll<HTMLButtonElement>('.cd-tl-more button'));
+    expect(remaining.some((candidate) => candidate.dataset['origin'] === 'historical_test')).toBe(false);
+    // The second request of one origin carries the loaded offset; an empty
+    // page also exhausts.
+    el.querySelector<HTMLButtonElement>('.cd-tl-more button[data-origin="prospective"]')?.click();
+    controller
+      .expectOne(
+        '/api/v1/predictions?customer_id_ext=0003-MKNFE&origin=prospective&limit=10&offset=1',
+      )
+      .flush(listingPage(0));
+    await fixture.whenStable();
+    // The remaining origins exhaust the same way: empty pages.
+    for (const origin of ['demo_backfill', 'demo_import']) {
+      el.querySelector<HTMLButtonElement>(`.cd-tl-more button[data-origin="${origin}"]`)?.click();
+      controller
+        .expectOne(
+          `/api/v1/predictions?customer_id_ext=0003-MKNFE&origin=${origin}&limit=10&offset=0`,
+        )
+        .flush(listingPage(0));
+    }
+    await fixture.whenStable();
+    // Every origin is done: the row ends with the honest closing note.
+    expect(el.querySelector('.cd-tl-more')).toBeNull();
+    expect(el.textContent).toContain('Fim do histórico servido pela listagem — 4 entradas no total.');
+    controller.verify();
+  });
+
+  it('announces the load-more failure and recovers on retry', async () => {
+    const { el, fixture, controller } = setup([entry()], 21);
+    const button = el.querySelector<HTMLButtonElement>('.cd-tl-more button[data-origin="historical_test"]');
+    if (!button) {
+      throw new Error('load-more button missing');
+    }
+    button.click();
+    controller
+      .expectOne(
+        '/api/v1/predictions?customer_id_ext=0003-MKNFE&origin=historical_test&limit=10&offset=0',
+      )
+      .error(new ProgressEvent('error'));
+    await fixture.whenStable();
+    expect(el.querySelector('.app-sr-only')?.textContent).toContain('Falha ao carregar mais');
+    // The button survives (the origin is not exhausted) and a retry works.
+    button.click();
+    controller
+      .expectOne(
+        '/api/v1/predictions?customer_id_ext=0003-MKNFE&origin=historical_test&limit=10&offset=0',
+      )
+      .flush(listingPage(10));
+    await fixture.whenStable();
+    expect(el.querySelectorAll('.cd-tl-item')).toHaveLength(11);
+    controller.verify();
   });
 
   it('throws honestly when an epoch loses its expander or summary', () => {

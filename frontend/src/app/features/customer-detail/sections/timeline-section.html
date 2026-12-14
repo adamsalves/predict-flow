@@ -77,6 +77,20 @@
   }
 </div>
 
+@if (loadMoreOrigins().length > 0) {
+  <div class="cd-tl-more">
+    @for (origin of loadMoreOrigins(); track origin) {
+      <button type="button" class="app-btn app-btn-sm" [attr.data-origin]="origin" (click)="loadMore(origin)">
+        Carregar mais · {{ originLabel(origin).label }}
+      </button>
+    }
+    <span class="app-meta">1 request por origem · página de {{ pageSize }}</span>
+  </div>
+} @else {
+  <p class="app-meta">Fim do histórico servido pela listagem — {{ timelineTotal() }} entradas no total.</p>
+}
+<p class="app-sr-only" role="status">{{ announce() }}</p>
+
 @if (compareOpen() && comparePair(); as pair) {
   <app-compare-dialog [epochA]="pair.a" [epochB]="pair.b" (closed)="closeCompare()" />
 }

@@ -10,10 +10,14 @@ import {
   signal,
 } from '@angular/core';
 
+import type { components } from '../../../../types/api-schema';
+
+import { CustomerDetailService, TIMELINE_PAGE_SIZE } from '../customer-detail.service';
 import { formatDateTime, formatPct } from '../format';
 import { bandChip, ORIGIN_LABEL } from '../labels';
 import { outcomeChip } from '../outcome.helpers';
-import { filterByOrigin, mergeTimeline, OriginFilter, originCounts } from '../timeline.helpers';
+import { CONTRACT_ORIGINS, filterByOrigin, mergeTimeline, OriginFilter, originCounts } from '../timeline.helpers';
+import { entryFromListing } from '../timeline.types';
 import { TimelineEntryView } from '../timeline.types';
 import { REDUCED_MOTION } from '../ui/count-up';
 import { UiBadge } from '../ui/badge';
@@ -39,9 +43,12 @@ export class TimelineSection implements OnChanges {
   readonly detailEntries = input.required<TimelineEntryView[]>();
   /** The complete-history size reported by the detail (timeline_total). */
   readonly timelineTotal = input.required<number>();
+  /** The customer the timeline belongs to (load-more pages by origin). */
+  readonly customerIdExt = input.required<string>();
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly reduced = inject(REDUCED_MOTION);
+  private readonly api = inject(CustomerDetailService);
 
   // Explicit local state: epochs loaded beyond the first page, the filter,
   // the comparison selection and the modal. The expander open/closed state is
@@ -51,6 +58,10 @@ export class TimelineSection implements OnChanges {
   protected readonly filter = signal<OriginFilter>('all');
   protected readonly selected = signal<TimelineEntryView[]>([]);
   protected readonly compareOpen = signal(false);
+  protected readonly loadMorePhase = signal<'idle' | 'loading' | 'error'>('idle');
+  protected readonly announce = signal('');
+  private readonly exhausted = signal<ReadonlySet<components['schemas']['DataOrigin']>>(new Set());
+  protected readonly pageSize = TIMELINE_PAGE_SIZE;
 
   protected readonly fmt = { dateTime: formatDateTime, pct: formatPct };
 
@@ -74,6 +85,48 @@ export class TimelineSection implements OnChanges {
 
   protected setFilter(filter: OriginFilter): void {
     this.filter.set(filter);
+  }
+
+  /** Origins still worth a load-more page (a short page exhausted them). */
+  protected readonly loadMoreOrigins = computed(() =>
+    CONTRACT_ORIGINS.filter((origin) => !this.exhausted().has(origin)),
+  );
+
+  /**
+   * Loads the next page of ONE origin (measurement B7: the server defaults
+   * to prospective — the origin is always explicit). A click while a page
+   * is loading is ignored; the button never disables, so keyboard focus
+   * stays in place. A short page marks the origin exhausted and the button
+   * leaves the row.
+   */
+  protected loadMore(origin: components['schemas']['DataOrigin']): void {
+    if (this.loadMorePhase() === 'loading') {
+      return;
+    }
+    this.loadMorePhase.set('loading');
+    const offset = this.loadedEntries().filter((entry) => entry.data_origin === origin).length;
+    this.api
+      .listPredictions({
+        customer_id_ext: this.customerIdExt(),
+        origin,
+        limit: TIMELINE_PAGE_SIZE,
+        offset,
+      })
+      .subscribe({
+        next: (page) => {
+          const added = page.items.map(entryFromListing);
+          if (added.length < TIMELINE_PAGE_SIZE) {
+            this.exhausted.update((current) => new Set(current).add(origin));
+          }
+          this.extras.update((current) => mergeTimeline(current, added));
+          this.loadMorePhase.set('idle');
+          this.announce.set(`${added.length} entradas adicionais de ${ORIGIN_LABEL[origin].label}.`);
+        },
+        error: () => {
+          this.loadMorePhase.set('error');
+          this.announce.set('Falha ao carregar mais do histórico; tente novamente.');
+        },
+      });
   }
 
   /** Epoch selection reset when a new detail arrives (ngOnChanges). */

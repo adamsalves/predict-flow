@@ -6,6 +6,14 @@ type CustomerTimelineEntry = components['schemas']['CustomerTimelineEntry'];
 type PredictionSummary = components['schemas']['PredictionSummary'];
 type DataOrigin = components['schemas']['DataOrigin'];
 
+/** All four contract origins — the chip and load-more rows are total over it. */
+export const CONTRACT_ORIGINS: readonly components['schemas']['DataOrigin'][] = [
+  'demo_backfill',
+  'demo_import',
+  'historical_test',
+  'prospective',
+];
+
 /** Server pagination order (issue #10/D7): score_at DESC with the id tie-break. */
 function byScoreDesc(a: TimelineEntryView, b: TimelineEntryView): number {
   const timeDelta = Date.parse(b.score_at) - Date.parse(a.score_at);

@@ -12,6 +12,8 @@
   atuais com predições antigas
 </p>
 
+<app-timeline-sparkline [entries]="loadedEntries()" [threshold]="sparkThreshold()" (jump)="jumpTo($event)" />
+
 <div class="cd-tl-toolbar" role="group" aria-label="Filtrar a linha do tempo por origem">
   @for (chip of chips(); track chip.id) {
     <button type="button" class="app-chip" [class.on]="filter() === chip.id" (click)="setFilter(chip.id)">
@@ -22,7 +24,7 @@
 
 <div class="cd-tl-list">
   @for (entry of visible(); track entry.prediction_id) {
-    <article class="cd-tl-item" [attr.data-tl-id]="entry.prediction_id">
+    <article class="cd-tl-item" [attr.data-tl-id]="entry.prediction_id" tabindex="-1">
       <div class="cd-tl-head">
         <span class="cd-tl-when">{{ fmt.dateTime(entry.score_at) }}</span>
         <app-ui-badge [label]="originLabel(entry.data_origin).label" [tone]="originLabel(entry.data_origin).tone" />
@@ -41,7 +43,7 @@
         }
       </p>
       <details class="cd-tl-facts">
-        <summary>
+        <summary class="cd-tl-summary">
           Fatores desta época ({{ entry.factors?.factors.length ?? 0 }})
           — método {{ entry.factors?.method ?? '—' }} · {{ entry.factors?.unit ?? '—' }}
         </summary>

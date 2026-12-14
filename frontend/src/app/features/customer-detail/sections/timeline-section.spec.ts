@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import type { components } from '../../../../types/api-schema';
+import { REDUCED_MOTION } from '../ui/count-up';
 import { entryFromDetail, TimelineEntryView } from '../timeline.types';
 import { TimelineSection } from './timeline-section';
 
@@ -48,11 +49,15 @@ function entry(overrides: Partial<CustomerTimelineEntry> = {}): TimelineEntryVie
   });
 }
 
-function setup(entries: TimelineEntryView[], total = entries.length): {
+function setup(
+  entries: TimelineEntryView[],
+  total = entries.length,
+  providers: object[] = [],
+): {
   el: HTMLElement;
   fixture: ComponentFixture<TimelineSection>;
 } {
-  TestBed.configureTestingModule({ imports: [TimelineSection] });
+  TestBed.configureTestingModule({ imports: [TimelineSection], providers });
   const fixture = TestBed.createComponent(TimelineSection);
   fixture.componentRef.setInput('detailEntries', entries);
   fixture.componentRef.setInput('timelineTotal', total);
@@ -129,11 +134,93 @@ describe('TimelineSection (issue #25)', () => {
     expect(facts?.querySelector('app-factors-view')).toBeNull();
   });
 
-  it('locates the scroll target of an epoch id', () => {
+  it('locates the epoch article and throws honestly on unknown ids', () => {
     const { fixture } = setup([entry()]);
     const component = fixture.componentInstance;
     const item = component.elementFor('00000000-0000-0000-0000-000000000001');
-    expect(item?.dataset['tlId']).toBe('00000000-0000-0000-0000-000000000001');
-    expect(component.elementFor('missing')).toBeNull();
+    expect(item.dataset['tlId']).toBe('00000000-0000-0000-0000-000000000001');
+    expect(() => component.elementFor('missing')).toThrow('timeline epoch not rendered');
+  });
+
+  it('has no threshold line without entries', () => {
+    TestBed.configureTestingModule({ imports: [TimelineSection] });
+    const fixture = TestBed.createComponent(TimelineSection);
+    fixture.componentRef.setInput('detailEntries', []);
+    fixture.componentRef.setInput('timelineTotal', 0);
+    fixture.detectChanges();
+    expect(fixture.componentInstance['sparkThreshold']()).toBeNull();
+  });
+
+  it('expands the epoch and moves focus on a sparkline jump', async () => {
+    const newer = '00000000-0000-0000-0000-000000000002';
+    const { el, fixture } = setup([
+      entry({ prediction_id: newer, score_at: '2026-12-10T09:30:00.000000Z' }),
+      entry(),
+    ]);
+    // The merged list is score_at DESC: the first article is the newer epoch.
+    const newerItem = fixture.componentInstance.elementFor(newer);
+    expect(newerItem.dataset['tlId']).toBe(newer);
+    const newerDetails = fixture.componentInstance.detailsFor(newer);
+    expect(newerDetails.open).toBe(false);
+    // The scroll is observable through a stub (jsdom may lack scrollIntoView).
+    const scrolls: { block: string; behavior: string }[] = [];
+    newerDetails.scrollIntoView = (options: ScrollIntoViewOptions) => {
+      scrolls.push({ block: options.block ?? '', behavior: options.behavior ?? '' });
+    };
+    // The sparkline's second point is the newer epoch.
+    const circles = Array.from(el.querySelectorAll<SVGCircleElement>('circle'));
+    circles[1].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await fixture.whenStable();
+    expect(newerDetails.open).toBe(true);
+    expect(scrolls).toEqual([{ block: 'center', behavior: 'smooth' }]);
+    expect(document.activeElement?.tagName).toBe('SUMMARY');
+    // A second jump re-opens the epoch the analyst closed manually.
+    newerDetails.open = false;
+    circles[1].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await fixture.whenStable();
+    expect(newerDetails.open).toBe(true);
+  });
+
+  it('skips the smooth scroll when reduced motion is on', async () => {
+    const second = '00000000-0000-0000-0000-000000000002';
+    const { el, fixture } = setup(
+      [entry({ prediction_id: second, score_at: '2026-12-10T09:30:00.000000Z' }), entry()],
+      2,
+      [{ provide: REDUCED_MOTION, useValue: true }],
+    );
+    // First sparkline point = the older epoch (the only one this fixture stubs).
+    const olderDetails = fixture.componentInstance.detailsFor('00000000-0000-0000-0000-000000000001');
+    const scrolls: string[] = [];
+    olderDetails.scrollIntoView = (options: ScrollIntoViewOptions) => {
+      scrolls.push(options.behavior ?? '');
+    };
+    el.querySelector<SVGCircleElement>('circle')?.dispatchEvent(new MouseEvent('click'));
+    await fixture.whenStable();
+    expect(scrolls).toEqual(['auto']);
+  });
+
+  it('expands without scrolling when the platform has no scrollIntoView', async () => {
+    const { el, fixture } = setup([entry(), entry({ score_at: '2026-11-01T09:30:00.000000Z' })]);
+    // jsdom ships no scrollIntoView: the jump still expands and focuses.
+    el.querySelector<SVGCircleElement>('circle')?.dispatchEvent(new MouseEvent('click'));
+    await fixture.whenStable();
+    const details = fixture.componentInstance.detailsFor('00000000-0000-0000-0000-000000000001');
+    expect(details.open).toBe(true);
+    expect(document.activeElement?.tagName).toBe('SUMMARY');
+  });
+
+  it('throws honestly when an epoch loses its expander or summary', () => {
+    const { fixture, el } = setup([entry()]);
+    const item = fixture.componentInstance.elementFor('00000000-0000-0000-0000-000000000001');
+    const details = fixture.componentInstance.detailsFor('00000000-0000-0000-0000-000000000001');
+    details.remove();
+    expect(() => fixture.componentInstance.detailsFor('00000000-0000-0000-0000-000000000001')).toThrow(
+      'timeline epoch without expander',
+    );
+    // The summary guard: rebuild a details without a summary.
+    item.appendChild(document.createElement('details'));
+    const rebuilt = fixture.componentInstance.detailsFor('00000000-0000-0000-0000-000000000001');
+    expect(() => fixture.componentInstance['summaryOf'](rebuilt)).toThrow('without summary');
+    expect(el.querySelectorAll('.cd-tl-item')).toHaveLength(1);
   });
 });

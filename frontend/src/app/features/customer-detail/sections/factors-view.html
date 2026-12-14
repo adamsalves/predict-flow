@@ -1,0 +1,108 @@
+@if (compact()) {
+  <p class="cd-fac-caption app-meta">
+    preditivo ≠ causal — contribuições em {{ explanation().unit }} · método {{ explanation().method }}
+  </p>
+  <div class="cd-fac-rows">
+    @for (bar of bars(); track $index) {
+      <div class="cd-fac-row" [title]="rowTitle(bar.contribution)">
+        <span class="cd-fac-name">
+          <b>{{ bar.label }}</b>
+          <code>{{ bar.feature }}</code>
+        </span>
+        <span class="cd-fac-bar" aria-hidden="true">
+          <span class="cd-fac-axis"></span>
+          @if (bar.up) {
+            <i class="up" style="left: 50%" [style.width.%]="bar.widthPct"></i>
+          } @else {
+            <i class="down" style="right: 50%" [style.width.%]="bar.widthPct"></i>
+          }
+        </span>
+        <span class="cd-fac-val" [class.up]="bar.up" [class.down]="!bar.up">
+          {{ fmt.contrib(bar.contribution) }}
+        </span>
+      </div>
+    }
+  </div>
+} @else {
+  <div class="cd-facts-head">
+    <span class="app-badge app-badge-slate">fatores desta predição</span>
+    <span class="app-meta">
+      método <b>{{ explanation().method }}</b> · contribuições em <b>{{ explanation().unit }}</b>
+      · top {{ explanation().top_k }} · modelo {{ explanation().model_version }}
+    </span>
+  </div>
+  <div class="cd-viewbar" role="group" aria-label="Modo de visualização dos fatores">
+    <span class="app-meta">visão</span>
+    <button type="button" class="app-chip" [class.on]="view() === 'barras'" (click)="setView('barras')">barras</button>
+    <button type="button" class="app-chip" [class.on]="view() === 'cascata'" (click)="setView('cascata')">
+      cascata (base → saída)
+    </button>
+    <span class="app-meta cd-sort-label">ordem</span>
+    <button type="button" class="app-chip" [class.on]="sort() === 'payload'" (click)="setSort('payload')">payload</button>
+    <button type="button" class="app-chip" [class.on]="sort() === 'magnitude'" (click)="setSort('magnitude')">
+      por contribuição
+    </button>
+  </div>
+
+  @if (view() === 'barras') {
+    <div class="cd-fac-rows">
+      @for (bar of bars(); track $index) {
+        <div class="cd-fac-row" [title]="rowTitle(bar.contribution)">
+          <span class="cd-fac-name">
+            <b>{{ bar.label }}</b>
+            <code>{{ bar.feature }}</code>
+            <span class="app-meta">valor: {{ bar.rawValue }}</span>
+          </span>
+          <span class="cd-fac-bar" aria-hidden="true">
+            <span class="cd-fac-axis"></span>
+            @if (bar.up) {
+              <i class="up" style="left: 50%" [style.width.%]="bar.widthPct"></i>
+            } @else {
+              <i class="down" style="right: 50%" [style.width.%]="bar.widthPct"></i>
+            }
+          </span>
+          <span class="cd-fac-val" [class.up]="bar.up" [class.down]="!bar.up">
+            {{ fmt.contrib(bar.contribution) }}
+          </span>
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="cd-fac-rows">
+      @for (segment of waterfall().segments; track $index) {
+        <div class="cd-fac-row">
+          <span class="cd-fac-name">
+            <b>{{ segment.label }}</b>
+            <code>{{ segment.key }}</code>
+          </span>
+          <span class="cd-wf-track" aria-hidden="true">
+            <span class="cd-wf-zero" [style.left.%]="waterfall().zeroPct"></span>
+            <i [class]="segmentClass(segment)" [style.left.%]="segment.startPct" [style.width.%]="segment.widthPct"></i>
+          </span>
+          <span class="cd-fac-val" [class.up]="segment.up === true" [class.down]="segment.up === false">
+            {{ fmt.contrib(segment.contribution) }}
+          </span>
+        </div>
+      }
+    </div>
+    <div class="cd-wf-foot app-meta">
+      <span class="app-badge app-badge-primary">prob. final {{ fmt.pct(probability()) }} (calibração)</span>
+      <span>
+        escala em <b>{{ explanation().unit }}</b> · eixo 0 marcado · a probabilidade final não é derivável
+        da saída aqui — vem da calibração (remapeamento monotônico)
+      </span>
+    </div>
+  }
+
+  <div class="app-note-box">
+    <span aria-hidden="true">ⓘ</span>
+    <div>
+      <b>Preditivo ≠ causal.</b> Contribuições explicam a saída preditiva do modelo para este cliente;
+      não são causas de churn e não estimam o efeito de nenhuma ação de retenção.
+      <details>
+        <summary>Nota original do payload</summary>
+        <div class="app-meta">{{ explanation().interpretation_note }}</div>
+      </details>
+    </div>
+  </div>
+}

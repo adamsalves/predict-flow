@@ -53,6 +53,14 @@ describe('divergentBars', () => {
     const bars = divergentBars(explanation([]));
     expect(bars).toEqual([]);
   });
+
+  it('keeps an all-zero contribution scale finite (the max floor is load-bearing)', () => {
+    // Mutant M-fac-max-floor: dropping the 0.001 floor turns max into 0 and
+    // every width into NaN — the empty-list spec alone does NOT kill it.
+    const bars = divergentBars(explanation([{ feature: 'tenure', value: 1, contribution: 0 }]));
+    expect(bars[0].widthPct).toBe(0);
+    expect(Number.isFinite(bars[0].widthPct)).toBe(true);
+  });
 });
 
 describe('sortedBars', () => {

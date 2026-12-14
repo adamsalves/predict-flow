@@ -1,0 +1,61 @@
+/* Timeline section of the 360 view (issue #25). */
+
+.cd-tl-toolbar {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 4px 0 10px;
+}
+
+.cd-tl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-left: 6px;
+  padding-left: 22px;
+  border-left: 2px solid var(--app-surface-border);
+}
+
+.cd-tl-item {
+  position: relative;
+  padding: 4px 0;
+}
+
+.cd-tl-item::before {
+  content: "";
+  position: absolute;
+  left: -28px;
+  top: 14px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--app-surface-card);
+  border: 2px solid var(--app-focus-ring-color);
+}
+
+.cd-tl-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
+}
+
+.cd-tl-when {
+  font-weight: 700;
+}
+
+.cd-tl-facts {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--app-surface-subtle);
+  border-radius: 8px;
+}
+
+.cd-tl-facts summary {
+  cursor: pointer;
+  color: var(--app-focus-text-strong);
+  font-weight: 600;
+  font-size: 0.76875rem;
+}

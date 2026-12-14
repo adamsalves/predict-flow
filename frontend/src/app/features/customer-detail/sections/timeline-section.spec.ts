@@ -1,0 +1,139 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+
+import type { components } from '../../../../types/api-schema';
+import { entryFromDetail, TimelineEntryView } from '../timeline.types';
+import { TimelineSection } from './timeline-section';
+
+type CustomerTimelineEntry = components['schemas']['CustomerTimelineEntry'];
+
+function factors(): components['schemas']['LocalExplanation'] {
+  return {
+    schema_version: '1',
+    method: 'linear',
+    unit: 'log_odds',
+    model_version: 'v1',
+    base_value: -0.32,
+    output_value: 0.5,
+    top_k: 1,
+    interpretation_note: 'note',
+    factors: [{ feature: 'tenure', value: 12, contribution: 1.2 }],
+  };
+}
+
+function entry(overrides: Partial<CustomerTimelineEntry> = {}): TimelineEntryView {
+  return entryFromDetail({
+    prediction_id: '00000000-0000-0000-0000-000000000001',
+    customer_id_ext: '0003-MKNFE',
+    model_version: 'v1',
+    data_origin: 'prospective',
+    score_at: '2026-12-01T09:30:00.000000Z',
+    churn_probability: 0.712,
+    decision_threshold: 0.34,
+    risk_band: 'high',
+    is_current: true,
+    outcome: {
+      actual_churn: null,
+      outcome_origin: null,
+      outcome_recorded_by: null,
+      outcome_observed_at: null,
+      outcome_recorded_at: null,
+      outcome_updated_at: null,
+      censored_at: null,
+      outcome_version: 1,
+    },
+    factors: factors(),
+    outcome_window_start: '2026-12-01T09:30:00.000000Z',
+    outcome_window_end: '2027-03-01T09:30:00.000000Z',
+    ...overrides,
+  });
+}
+
+function setup(entries: TimelineEntryView[], total = entries.length): {
+  el: HTMLElement;
+  fixture: ComponentFixture<TimelineSection>;
+} {
+  TestBed.configureTestingModule({ imports: [TimelineSection] });
+  const fixture = TestBed.createComponent(TimelineSection);
+  fixture.componentRef.setInput('detailEntries', entries);
+  fixture.componentRef.setInput('timelineTotal', total);
+  fixture.detectChanges();
+  return { el: fixture.nativeElement as HTMLElement, fixture };
+}
+
+describe('TimelineSection (issue #25)', () => {
+  it('renders the entries with epoch state and per-epoch factors', () => {
+    const { el } = setup([entry()]);
+    expect(el.querySelector('.cd-tl-head')?.textContent).toContain('prospectivo (ao vivo)');
+    expect(el.querySelector('.cd-tl-head')?.textContent).toContain('banda alta');
+    expect(el.querySelector('.cd-tl-head')?.textContent).toContain('71,2%');
+    expect(el.querySelector('.cd-tl-head')?.textContent).toContain('vigente');
+    expect(el.querySelector('.cd-tl-head')?.textContent).toContain('sem outcome · janela aberta até');
+    expect(el.querySelector('code.app-mono')?.textContent).toBe('00000000-0000-0000-0000-000000000001');
+    const facts = el.querySelector('details.cd-tl-facts');
+    expect(facts?.querySelector('summary')?.textContent).toContain('Fatores desta época (1)');
+    expect(facts?.querySelector('summary')?.textContent).toContain('linear');
+    expect(facts?.querySelector('app-factors-view')).not.toBeNull();
+    expect(facts?.textContent).toContain('Tempo de casa');
+  });
+
+  it('drops the band badge when the epoch carries no band', () => {
+    const { el } = setup([entry({ risk_band: null })]);
+    expect(el.querySelector('.cd-tl-head')?.textContent).not.toContain('banda');
+  });
+
+  it('filters the visible entries by origin with honest counts', () => {
+    const historical = entry({
+      prediction_id: '00000000-0000-0000-0000-000000000002',
+      data_origin: 'historical_test',
+      score_at: '2026-09-02T09:30:00.000000Z',
+      risk_band: 'low',
+      is_current: false,
+    });
+    const { el, fixture } = setup([entry(), historical], 2);
+    expect(el.querySelectorAll('.cd-tl-item')).toHaveLength(2);
+    const chips = Array.from(el.querySelectorAll<HTMLButtonElement>('.cd-tl-toolbar .app-chip'));
+    expect(chips[0]?.textContent?.trim()).toBe('todas (2)');
+    expect(chips[1]?.textContent?.trim()).toBe('histórico (demo/backfill) (0)');
+    expect(chips[2]?.textContent?.trim()).toBe('demo (importação) (0)');
+    expect(chips[3]?.textContent?.trim()).toBe('histórico (demo/backfill) (1)');
+    expect(chips[4]?.textContent?.trim()).toBe('prospectivo (ao vivo) (1)');
+    const chip = chips.find((c) => c.textContent?.trim().startsWith('prospectivo'));
+    if (!chip) {
+      throw new Error('prospectivo chip not found');
+    }
+    chip.click();
+    fixture.detectChanges();
+    expect(el.querySelectorAll('.cd-tl-item')).toHaveLength(1);
+    const counter = el.querySelector('.app-sec-title .app-count')?.textContent ?? '';
+    expect(counter).toContain('1 de 2 entradas');
+    expect(counter).toContain('· filtro prospectivo (ao vivo)');
+  });
+
+  it('announces an empty filter result honestly', () => {
+    const { el, fixture } = setup([entry()], 1);
+    const chips = Array.from(el.querySelectorAll<HTMLButtonElement>('.cd-tl-toolbar .app-chip'));
+    chips.find((chip) => chip.textContent?.trim().startsWith('histórico'))?.click();
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Nenhuma entrada nesta origem entre as carregadas até aqui.');
+  });
+
+  it('renders the listing-epoch honesty captions without factors', () => {
+    const detail = entry();
+    const listing: TimelineEntryView = { ...detail, factors: null, source: 'listing' };
+    const { el } = setup([detail, listing], 2);
+    const items = el.querySelectorAll('.cd-tl-item');
+    expect(items[1].textContent).toContain('fatores e janela não incluídos nesta listagem paginada');
+    const facts = items[1].querySelector('details.cd-tl-facts');
+    expect(facts?.querySelector('summary')?.textContent).toContain('Fatores desta época (0)');
+    expect(facts?.textContent).toContain('não entram no contrato da listagem paginada');
+    expect(facts?.querySelector('app-factors-view')).toBeNull();
+  });
+
+  it('locates the scroll target of an epoch id', () => {
+    const { fixture } = setup([entry()]);
+    const component = fixture.componentInstance;
+    const item = component.elementFor('00000000-0000-0000-0000-000000000001');
+    expect(item?.dataset['tlId']).toBe('00000000-0000-0000-0000-000000000001');
+    expect(component.elementFor('missing')).toBeNull();
+  });
+});

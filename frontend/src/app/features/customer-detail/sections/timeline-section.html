@@ -1,0 +1,61 @@
+<h2 class="app-sec-title">
+  Linha do tempo
+  <span class="app-count">
+    {{ visible().length }} de {{ timelineTotal() }} entradas
+    @if (filter() !== 'all') {
+      · filtro {{ originLabel(filter()).label }}
+    }
+  </span>
+</h2>
+<p class="app-meta">
+  cada entrada carrega os <b>fatores e o estado da época</b> — o histórico não mistura features
+  atuais com predições antigas
+</p>
+
+<div class="cd-tl-toolbar" role="group" aria-label="Filtrar a linha do tempo por origem">
+  @for (chip of chips(); track chip.id) {
+    <button type="button" class="app-chip" [class.on]="filter() === chip.id" (click)="setFilter(chip.id)">
+      {{ chip.label }} ({{ chip.count }})
+    </button>
+  }
+</div>
+
+<div class="cd-tl-list">
+  @for (entry of visible(); track entry.prediction_id) {
+    <article class="cd-tl-item" [attr.data-tl-id]="entry.prediction_id">
+      <div class="cd-tl-head">
+        <span class="cd-tl-when">{{ fmt.dateTime(entry.score_at) }}</span>
+        <app-ui-badge [label]="originLabel(entry.data_origin).label" [tone]="originLabel(entry.data_origin).tone" />
+        @if (bandLabel(entry); as band) {
+          <app-ui-badge [label]="band.label" [tone]="band.tone" />
+        }
+        <b>{{ fmt.pct(entry.churn_probability) }}</b>
+        <app-ui-badge [label]="entry.is_current ? 'vigente' : 'antiga'" [tone]="entry.is_current ? 'primary' : 'slate'" />
+        <app-ui-badge [label]="outcomeLabel(entry).label" [tone]="outcomeLabel(entry).tone" />
+      </div>
+      <p class="app-meta">
+        modelo {{ entry.model_version }} · predição
+        <code class="app-mono">{{ entry.prediction_id }}</code>
+        @if (entry.source === 'listing') {
+          · fatores e janela não incluídos nesta listagem paginada
+        }
+      </p>
+      <details class="cd-tl-facts">
+        <summary>
+          Fatores desta época ({{ entry.factors?.factors.length ?? 0 }})
+          — método {{ entry.factors?.method ?? '—' }} · {{ entry.factors?.unit ?? '—' }}
+        </summary>
+        @if (entry.factors; as epochFactors) {
+          <app-factors-view [explanation]="epochFactors" [probability]="entry.churn_probability" [compact]="true" />
+        } @else {
+          <p class="app-meta">
+            Os fatores desta época não entram no contrato da listagem paginada
+            (GET /predictions) — apenas as épocas do detalhe os carregam.
+          </p>
+        }
+      </details>
+    </article>
+  } @empty {
+    <p class="app-meta">Nenhuma entrada nesta origem entre as carregadas até aqui.</p>
+  }
+</div>

@@ -48,7 +48,7 @@
 }
 
 .cd-meter.risk i {
-  background: #f59e0b;
+  background: var(--app-meter-high);
 }
 
 .cd-meter-thr {

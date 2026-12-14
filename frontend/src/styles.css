@@ -44,6 +44,11 @@
   --app-focus-bg-strong: #dbeafe;
   --app-focus-text: #1d4ed8;
   --app-focus-text-strong: #1e40af;
+
+  /* Probability meter of the prediction cards (A6: the high-band fill had
+   * a stray hex; the same value serves both schemes today — a dark flip
+   * only needs this line). */
+  --app-meter-high: #f59e0b;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -71,6 +76,10 @@
     --app-focus-bg-strong: rgba(96, 165, 250, 0.28);
     --app-focus-text: #bfdbfe;
     --app-focus-text-strong: #dbeafe;
+
+    /* Same value as light today (A6): declared here so a dark variant
+     * never resurrects a stray hex in a component stylesheet. */
+    --app-meter-high: #f59e0b;
   }
 }
 

@@ -136,4 +136,57 @@ describe('CompareDialog (issue #25, ADR-0018)', () => {
     overlay?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(closes.count).toBe(2);
   });
+
+  it('wraps Tab and Shift+Tab inside the dialog (focus trap)', () => {
+    const { el } = setup(
+      entry(),
+      entry({ prediction_id: '00000000-0000-0000-0000-000000000002', score_at: '2026-09-02T09:30:00Z' }),
+    );
+    const overlay = el.querySelector<HTMLElement>('.cd-overlay');
+    const dialog = el.querySelector<HTMLElement>('.cd-dialog');
+    const button = el.querySelector<HTMLButtonElement>('button');
+    if (!overlay || !dialog || !button) {
+      throw new Error('dialog structure missing');
+    }
+    // Open state: focus is on the dialog container. Plain Tab falls through
+    // to the browser (it would move INSIDE the dialog): no intervention.
+    const plainFromDialog = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true, bubbles: true });
+    overlay.dispatchEvent(plainFromDialog);
+    expect(plainFromDialog.defaultPrevented).toBe(false);
+    // Shift+Tab from the container wraps to the LAST focusable (the close
+    // button) — mutant M-cmp-tab-trap: removing the trapTab binding fails
+    // on defaultPrevented and on the focus target.
+    const shiftFromDialog = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true, bubbles: true });
+    overlay.dispatchEvent(shiftFromDialog);
+    expect(shiftFromDialog.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(button);
+    // Tab from the close button wraps back to the FIRST focusable (itself:
+    // the single focusable traps on both directions).
+    const plainFromButton = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true, bubbles: true });
+    overlay.dispatchEvent(plainFromButton);
+    expect(plainFromButton.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(button);
+    const shiftFromButton = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true, bubbles: true });
+    overlay.dispatchEvent(shiftFromButton);
+    expect(shiftFromButton.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('restores focus to the opener when the dialog closes', () => {
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    try {
+      opener.focus();
+      const { fixture } = setup(
+        entry(),
+        entry({ prediction_id: '00000000-0000-0000-0000-000000000002', score_at: '2026-09-02T09:30:00Z' }),
+      );
+      // The trap took over from the opener.
+      expect(document.activeElement?.className).toContain('cd-dialog');
+      fixture.destroy();
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      opener.remove();
+    }
+  });
 });

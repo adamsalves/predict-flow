@@ -357,13 +357,21 @@ describe('TimelineSection (issue #25)', () => {
     boxes[0].click();
     boxes[1].click();
     await fixture.whenStable();
-    el.querySelector<HTMLButtonElement>('.cd-tl-compare button')?.click();
+    const compareButton = el.querySelector<HTMLButtonElement>('.cd-tl-compare button');
+    if (!compareButton) {
+      throw new Error('compare button missing');
+    }
+    // A real click leaves focus on the opener; the dialog hands it back.
+    compareButton.focus();
+    compareButton.click();
     await fixture.whenStable();
     expect(el.querySelector('app-compare-dialog')).not.toBeNull();
-    // Escape closes without dropping the selection.
+    // Escape closes without dropping the selection, and focus returns to
+    // the opener (the dialog's focus trap restore, A8).
     el.querySelector('.cd-overlay')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await fixture.whenStable();
     expect(el.querySelector('app-compare-dialog')).toBeNull();
+    expect(document.activeElement).toBe(compareButton);
     expect(el.querySelector('.cd-tl-compare button')?.textContent).toContain('2/2');
     // A new detail load resets the selection and closes the dialog.
     fixture.componentRef.setInput('detailEntries', [entry()]);

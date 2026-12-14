@@ -1,4 +1,10 @@
-<div class="cd-overlay" tabindex="-1" (keydown.escape)="close()">
+<div
+  class="cd-overlay"
+  tabindex="-1"
+  (keydown.escape)="close()"
+  (keydown.tab)="trapTab($event)"
+  (keydown.shift.tab)="trapTab($event)"
+>
   <div class="cd-dialog" role="dialog" aria-modal="true" aria-labelledby="cmp-title" tabindex="-1">
     <h2 id="cmp-title">Comparação de épocas</h2>
     <p class="app-meta">

@@ -61,9 +61,9 @@ export class CompareDialog implements OnDestroy {
   }
 
   ngOnDestroy(): void {
-    if (this.restoreTo !== null && this.restoreTo.isConnected) {
-      this.restoreTo.focus();
-    }
+    // Focusing a detached element is a no-op per the HTML spec: if the
+    // whole page already left the DOM there is nothing worth restoring.
+    this.restoreTo?.focus();
   }
 
   /**

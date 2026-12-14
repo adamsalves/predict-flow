@@ -189,4 +189,32 @@ describe('CompareDialog (issue #25, ADR-0018)', () => {
       opener.remove();
     }
   });
+
+  it('opens with focus on the dialog even when nothing holds focus', () => {
+    const original = Object.getOwnPropertyDescriptor(Document.prototype, 'activeElement');
+    if (!original) {
+      throw new Error('activeElement descriptor missing');
+    }
+    // A document with no focused element: the opener capture stays null
+    // (nothing to restore on close) and the dialog still takes focus.
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => null });
+    let el: HTMLElement | undefined;
+    let fixture: ComponentFixture<CompareDialog> | undefined;
+    try {
+      const instance = setup(
+        entry(),
+        entry({ prediction_id: '00000000-0000-0000-0000-000000000002', score_at: '2026-09-02T09:30:00Z' }),
+      );
+      el = instance.el;
+      fixture = instance.fixture;
+    } finally {
+      Object.defineProperty(Document.prototype, 'activeElement', original);
+      delete (document as { activeElement?: unknown }).activeElement;
+    }
+    // The dialog took focus even though no opener existed.
+    expect(document.activeElement?.className).toContain('cd-dialog');
+    // Closing restores nothing (there is no opener) and does not throw.
+    fixture?.destroy();
+    expect(el).not.toBeNull();
+  });
 });

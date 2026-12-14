@@ -40,14 +40,18 @@ export function matchesFilter(entry: AttributeEntry, filter: AttributeKindFilter
   return true;
 }
 
-/** Case-insensitive search over label + raw key + value (empty query matches all). */
+/**
+ * Case-insensitive search over label + raw key + DISPLAYED value (empty
+ * query matches all). The haystack uses the same text the grid renders, so
+ * the analyst searches what they see.
+ */
 export function matchesSearch(entry: AttributeEntry, query: string): boolean {
   const term = query.trim().toLowerCase();
   if (term === '') {
     return true;
   }
   const haystack =
-    `${entry.label} ${entry.key} ${entry.value === null ? '' : String(entry.value)}`.toLowerCase();
+    `${entry.label} ${entry.key} ${entry.value === null ? '' : attributeText(entry.value)}`.toLowerCase();
   return haystack.includes(term);
 }
 

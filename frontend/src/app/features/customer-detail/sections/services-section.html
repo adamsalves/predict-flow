@@ -1,0 +1,66 @@
+<h2 class="app-sec-title">
+  Serviços
+  <span class="app-count">{{ services().length }} snapshot(s)</span>
+</h2>
+
+@if (services().length > 0) {
+  <div class="cd-svc-toolbar">
+    <span class="app-meta">filtrar</span>
+    <button type="button" class="app-chip" [class.on]="filter() === 'all'" (click)="setFilter('all')">
+      todos
+    </button>
+    <button type="button" class="app-chip" [class.on]="filter() === 'num'" (click)="setFilter('num')">
+      numéricos
+    </button>
+    <button type="button" class="app-chip" [class.on]="filter() === 'text'" (click)="setFilter('text')">
+      categóricos
+    </button>
+    <label class="app-meta" for="svc-search">Buscar atributo</label>
+    <input
+      #searchBox
+      id="svc-search"
+      type="search"
+      placeholder="buscar atributo ou valor…"
+      [value]="query()"
+      (input)="onSearch(searchBox.value)"
+    />
+  </div>
+
+  @for (snapshot of services(); track $index) {
+    <div class="app-card cd-svc-card">
+      <p class="app-sec-title">
+        <app-ui-badge [label]="originLabel(snapshot.data_origin).label" [tone]="originLabel(snapshot.data_origin).tone" />
+        <span class="app-count">{{ visibleOf(snapshot).length }} de {{ entriesOf(snapshot).length }} atributos</span>
+      </p>
+      <p class="app-meta">vigência: {{ fmt.date(snapshot.valid_from) }} → atual (snapshot vigente)</p>
+      <div class="cd-attr-grid">
+        @for (entry of visibleOf(snapshot); track entry.key) {
+          <div class="cd-attr">
+            <span class="cd-attr-k">
+              {{ entry.label }}
+              <code>{{ entry.key }}</code>
+            </span>
+            <span class="cd-attr-v">
+              @for (part of highlightOf(entry.value, query()); track $index) {
+                @if (part.hit) {
+                  <mark>{{ part.text }}</mark>
+                } @else {
+                  <span>{{ part.text }}</span>
+                }
+              }
+            </span>
+          </div>
+        } @empty {
+          <p class="app-meta">Nenhum atributo corresponde à busca e ao filtro ativos.</p>
+        }
+      </div>
+    </div>
+  }
+} @else {
+  <div class="app-card">
+    <p class="app-meta">
+      Nenhum snapshot de serviços — cliente criado via predição, sem importação de dados
+      (comportamento real do demo).
+    </p>
+  </div>
+}

@@ -1,0 +1,41 @@
+<h2 class="app-sec-title">
+  Ações de retenção
+  <span class="app-count">{{ actions().length }}</span>
+</h2>
+
+@if (actions().length > 0) {
+  @for (action of actions(); track action.id) {
+    <div class="app-card cd-action-card">
+      <div class="cd-action-head">
+        <span class="cd-action-what">{{ typeLabel(action) ?? 'Ação' }}</span>
+        <app-ui-badge [label]="decisionLabel(action)" tone="slate" />
+        @if (statusLabel(action); as status) {
+          <app-ui-badge [label]="status.label" [tone]="status.tone" />
+        }
+        <span class="app-meta cd-action-version">v{{ action.version }}</span>
+      </div>
+      <dl class="app-kv cd-action-kv">
+        <dt>responsável</dt>
+        <dd>{{ action.owner ?? '—' }}</dd>
+        <dt>SLA</dt>
+        <dd>{{ action.sla_due_at === null ? '—' : fmt.dateTime(action.sla_due_at) }}</dd>
+        <dt>criada por</dt>
+        <dd>{{ action.created_by }} · {{ fmt.dateTime(action.created_at) }}</dd>
+        <dt>execução</dt>
+        <dd>{{ action.executed_at === null ? '—' : fmt.dateTime(action.executed_at) }}</dd>
+        <dt>motivo</dt>
+        <dd>{{ action.decision_reason ?? '—' }}</dd>
+        <dt>custo estimado</dt>
+        <dd>{{ fmt.cost(action.estimated_cost) }}</dd>
+        <dt>notas</dt>
+        <dd>{{ action.notes ?? '—' }}</dd>
+        <dt>sugestão</dt>
+        <dd>{{ suggestionLabel(action) ?? '—' }}</dd>
+      </dl>
+    </div>
+  }
+} @else {
+  <div class="app-card">
+    <p class="app-meta">Nenhuma ação registrada.</p>
+  </div>
+}

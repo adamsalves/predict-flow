@@ -2,9 +2,11 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  Injector,
   OnDestroy,
-  AfterViewInit,
+  afterNextRender,
   computed,
+  effect,
   inject,
   signal,
 } from '@angular/core';
@@ -41,12 +43,13 @@ interface NavSection {
   templateUrl: './customer-detail-page.html',
   styleUrl: './customer-detail-page.css',
 })
-export class CustomerDetailPage implements AfterViewInit, OnDestroy {
+export class CustomerDetailPage implements OnDestroy {
   protected readonly store = inject(CustomerDetailStore);
   private readonly route = inject(ActivatedRoute);
   private readonly location = inject(Location);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly reduced = inject(REDUCED_MOTION);
+  private readonly injector = inject(Injector);
 
   protected readonly fmt = { date: formatDate };
   protected readonly activeSection = signal<string | null>(null);
@@ -61,6 +64,22 @@ export class CustomerDetailPage implements AfterViewInit, OnDestroy {
           this.store.load(customerIdExt);
         }
       });
+    // The scrollspy registers only when the spy sections actually exist in
+    // the DOM. Registering at view init watched the loading skeleton alone
+    // (no section renders yet) and the chip highlight never lit up in the
+    // real loading → ready flow. The phase effect re-registers on every
+    // detail that reaches the ready state (A1 review finding).
+    effect(() => {
+      if (this.store.state().phase !== 'ready') {
+        return;
+      }
+      // The effect callback is not an injection context: the explicit
+      // injector attaches the one-shot render hook to this component.
+      afterNextRender(
+        () => this.observeSpySections(),
+        { injector: this.injector },
+      );
+    });
   }
 
   /** Section chips: the timeline chip only when the history exists. */
@@ -77,10 +96,12 @@ export class CustomerDetailPage implements AfterViewInit, OnDestroy {
     sections.push({ id: 'sec-acoes', label: 'Ações' });
     return sections;
   });
-  ngAfterViewInit(): void {
+  /** Registers the observer over the spy sections that exist right now. */
+  private observeSpySections(): void {
     if (typeof IntersectionObserver === 'undefined') {
       return;
     }
+    this.observer?.disconnect();
     this.observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -92,7 +113,7 @@ export class CustomerDetailPage implements AfterViewInit, OnDestroy {
       { rootMargin: '-96px 0px -40% 0px' },
     );
     for (const section of this.host.nativeElement.querySelectorAll('[data-spy-section]')) {
-      this.observer?.observe(section);
+      this.observer.observe(section);
     }
   }
 

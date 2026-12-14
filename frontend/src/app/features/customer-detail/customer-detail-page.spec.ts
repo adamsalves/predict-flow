@@ -261,7 +261,7 @@ describe('CustomerDetailPage (issue #25)', () => {
     expect(crumb?.getAttribute('href')).toBe('/worklist');
   });
 
-  it('wires the scrollspy through the IntersectionObserver when available', async () => {
+  it('registers the scrollspy only when the sections render (real flow)', async () => {
     const observed: Element[] = [];
     const disconnected: number[] = [];
     // Callbacks land in an array: element access is never narrowed by the
@@ -285,10 +285,16 @@ describe('CustomerDetailPage (issue #25)', () => {
     (window as { IntersectionObserver?: unknown }).IntersectionObserver = FakeIntersectionObserver;
     try {
       create();
-      controller.expectOne(DETAIL_URL).flush(minimalDetail());
+      // The REAL flow: the first render is the loading skeleton — no spy
+      // section exists, so nothing is observed yet.
       fixture.detectChanges();
+      expect(observed).toHaveLength(0);
+      controller.expectOne(DETAIL_URL).flush(minimalDetail());
       await fixture.whenStable();
-      // The observer watches every rendered spy section.
+      // The ready state renders the five sections; only now does the
+      // observer watch them (registered at view init it would have
+      // observed nothing — the chips would never light up on screen).
+      fixture.detectChanges();
       expect(observed).toHaveLength(5);
       // An intersecting section becomes the active chip.
       const services = (fixture.nativeElement as HTMLElement).querySelector('#sec-servicos');

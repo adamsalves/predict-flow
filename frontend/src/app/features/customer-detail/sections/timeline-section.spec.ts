@@ -260,6 +260,40 @@ describe('TimelineSection (issue #25)', () => {
     expect(document.activeElement?.tagName).toBe('SUMMARY');
   });
 
+  it('lifts the origin filter to reveal a sparkline epoch it hides', async () => {
+    const hidden = entry(); // prospective — the filter will hide it
+    const shown = entry({
+      prediction_id: '00000000-0000-0000-0000-000000000002',
+      data_origin: 'historical_test',
+      score_at: '2026-12-10T09:30:00.000000Z',
+      risk_band: 'low',
+      is_current: false,
+    });
+    const { el, fixture } = setup([hidden, shown], 2);
+    // The demo/backfill label is shared by two origins: the chip with the
+    // count (1) is historical_test.
+    const chips = Array.from(el.querySelectorAll<HTMLButtonElement>('.cd-tl-toolbar .app-chip'));
+    chips[3]?.click();
+    fixture.detectChanges();
+    expect(el.querySelectorAll('.cd-tl-item')).toHaveLength(1);
+    // The sparkline still plots both epochs (the loaded list is unfiltered):
+    // the first circle is the hidden prospective epoch.
+    const circles = Array.from(el.querySelectorAll<SVGCircleElement>('circle'));
+    expect(circles).toHaveLength(2);
+    circles[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // The filter was lifted back to "all" (the toolbar shows it) and the
+    // hidden epoch is revealed, expanded and focused.
+    expect(chips[0]?.classList.contains('on')).toBe(true);
+    expect(el.querySelectorAll('.cd-tl-item')).toHaveLength(2);
+    const hiddenDetails = fixture.componentInstance.detailsFor(hidden.prediction_id);
+    expect(hiddenDetails.open).toBe(true);
+    expect(document.activeElement?.tagName).toBe('SUMMARY');
+    // The sr-only status announces the filter lift honestly.
+    expect(el.querySelector('.app-sr-only')?.textContent).toContain('Filtro de origem removido');
+  });
+
   it('selects two factor epochs for comparison and opens the diff dialog', async () => {
     const { el, fixture } = setup([
       entry({ prediction_id: '00000000-0000-0000-0000-000000000002', score_at: '2026-12-10T09:30:00.000000Z' }),

@@ -2,8 +2,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  Injector,
   OnChanges,
   SimpleChanges,
+  afterNextRender,
   computed,
   inject,
   input,
@@ -52,6 +54,7 @@ export class TimelineSection implements OnChanges {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly reduced = inject(REDUCED_MOTION);
   private readonly api = inject(CustomerDetailService);
+  private readonly injector = inject(Injector);
 
   // Explicit local state: epochs loaded beyond the first page, the filter,
   // the comparison selection and the modal. The expander open/closed state is
@@ -185,9 +188,31 @@ export class TimelineSection implements OnChanges {
   /**
    * Sparkline activation: opens the epoch's expander, scrolls it into view
    * and moves focus to the epoch's summary (keyboard entry point, focusable
-   * because the expander is opened first).
+   * because the expander is opened first). The sparkline plots EVERY loaded
+   * epoch, but the expander exists only when the origin filter lets the
+   * epoch through — a dot hidden by the filter used to die silently in the
+   * "not rendered" guard (A2 review finding). The analyst's target is the
+   * epoch itself, so the filter is lifted back to "all" first: the toolbar
+   * visibly returns to "todas", the sr-only status announces it and the
+   * reveal happens after the list re-renders.
    */
   jumpTo(predictionId: string): void {
+    if (this.visible().some((entry) => entry.prediction_id === predictionId)) {
+      this.reveal(predictionId);
+      return;
+    }
+    // Mutant M-jump-filter-clear: removing this block leaves the jump
+    // silently dead under an active filter (the reveal would hit the
+    // "timeline epoch not rendered" guard).
+    this.filter.set('all');
+    this.announce.set('Filtro de origem removido para revelar a época pedida.');
+    // The filter change re-renders the list asynchronously: the reveal runs
+    // after the next render, when the target expander exists.
+    afterNextRender(() => this.reveal(predictionId), { injector: this.injector });
+  }
+
+  /** Opens the epoch's expander, scrolls to it and moves focus to its summary. */
+  private reveal(predictionId: string): void {
     const details = this.detailsFor(predictionId);
     details.open = true;
     if (typeof details.scrollIntoView === 'function') {

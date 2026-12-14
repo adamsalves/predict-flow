@@ -1,0 +1,56 @@
+<div class="app-card">
+  <p class="app-sec-title">
+    {{ heading() }}
+    <app-ui-badge [label]="origin().label" [tone]="origin().tone" [live]="origin().live === true" />
+    @if (band(); as bandLabel) {
+      <app-ui-badge [label]="bandLabel.label" [tone]="bandLabel.tone" />
+    }
+  </p>
+  <div class="cd-pred-grid">
+    <div>
+      <span class="cd-prob-num" [appCountUp]="prediction().churn_probability">
+        {{ fmt.pct(prediction().churn_probability) }}
+      </span>
+      <div class="cd-meter-wrap" tabindex="0" [attr.aria-label]="meterAria()">
+        <span class="cd-meter-tip" [style.left.%]="probabilityPct()">
+          aqui está o cliente · {{ fmt.pct(prediction().churn_probability) }}
+        </span>
+        <div class="cd-meter" [class.risk]="isHighBand()">
+          <i [style.width.%]="probabilityPct()"></i>
+          @if (thresholdPct(); as threshold) {
+            <span class="cd-meter-thr" [style.left.%]="threshold"></span>
+          }
+        </div>
+        @if (thresholdTip(); as thresholdText) {
+          <span class="cd-meter-tip" [style.left.%]="thresholdPct()">
+            {{ thresholdText }}
+          </span>
+        }
+      </div>
+      <p class="cd-prob-cap app-meta">
+        probabilidade de churn · passe o mouse (ou foque) na régua para ver o limiar
+      </p>
+    </div>
+    <dl class="app-kv">
+      <dt>modelo</dt>
+      <dd>{{ prediction().model_version }} · score {{ fmt.dateTime(prediction().score_at) }}</dd>
+      <dt>predição</dt>
+      <dd><code class="app-mono">{{ prediction().prediction_id }}</code></dd>
+      @if (window(); as outcomeWindow) {
+        @if (outcomeWindow.start !== null && outcomeWindow.end !== null) {
+          <dt>janela do outcome</dt>
+          <dd>{{ fmt.date(outcomeWindow.start) }} → {{ fmt.date(outcomeWindow.end) }}</dd>
+        }
+      }
+      <dt>outcome</dt>
+      <dd><app-ui-badge [label]="chip().label" [tone]="chip().tone" /></dd>
+    </dl>
+  </div>
+  @if (factors(); as epochFactors) {
+    <div class="app-divider"></div>
+    <app-factors-view
+      [explanation]="epochFactors"
+      [probability]="prediction().churn_probability"
+    />
+  }
+</div>

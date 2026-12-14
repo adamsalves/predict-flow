@@ -72,6 +72,15 @@ body {
   color: var(--app-text-primary);
 }
 
+/*
+ * Explicit font stack on the shell (issue #25 design finding, D11): the app
+ * never declared a font-family, so the screen fell back to the browser
+ * default instead of the ratified prototype typography.
+ */
+html {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
 /* Visible keyboard focus everywhere, including inside PrimeNG components. */
 :focus-visible {
   outline: 2px solid var(--app-focus-ring-color);

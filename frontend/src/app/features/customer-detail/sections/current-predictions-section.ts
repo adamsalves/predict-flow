@@ -64,10 +64,11 @@ export class CurrentPredictionsSection {
     }),
   });
   protected readonly outcomeFailure = signal<ApiError | null>(null);
-  protected readonly outcomeFailureText = computed(() => {
-    const failure = this.outcomeFailure();
-    return failure === null ? null : describeMutationFailure(failure);
-  });
+
+  /** The failure text of the last rejected outcome (explanation + envelope). */
+  protected failureText(failure: ApiError): string {
+    return describeMutationFailure(failure);
+  }
   protected readonly outcomeSubmitting = signal(false);
   protected readonly outcomeSubmitted = signal(false);
   private readonly outcomePulse = formPulse(this.outcomeForm);
@@ -130,7 +131,8 @@ export class CurrentPredictionsSection {
     return control.invalid && (control.touched || this.outcomeSubmitted());
   }
 
-  protected submitOutcome(): void {
+  /** The template's submit handler (public for the harness specs). */
+  submitOutcome(): void {
     this.outcomeSubmitted.set(true);
     const target = this.outcomeTarget();
     if (target === null) {
@@ -149,13 +151,13 @@ export class CurrentPredictionsSection {
       },
       error: (error: unknown) => {
         this.outcomeSubmitting.set(false);
-        this.outcomeFailure.set(error instanceof ApiError ? error : unknownFailure());
+        this.outcomeFailure.set(error instanceof ApiError ? error : unknownFailure(error));
       },
     });
   }
 }
 
 /** The non-ApiError fallback (transport/client bug) of the patch path. */
-function unknownFailure(): ApiError {
-  return new ApiError({ code: 'unknown', message: 'Falha ao registrar o outcome. Tente novamente.', requestId: null });
+function unknownFailure(error: unknown): ApiError {
+  return new ApiError({ code: 'unknown', message: `Falha ao registrar o outcome: ${String(error)}`, requestId: null });
 }

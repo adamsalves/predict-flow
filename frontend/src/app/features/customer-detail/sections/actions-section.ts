@@ -99,10 +99,11 @@ export class ActionsSection {
     () => this.transitionStatus() === 'cancelled' || this.transitionStatus() === 'failed',
   );
   protected readonly transitionFailure = signal<ApiError | null>(null);
-  protected readonly transitionFailureText = computed(() => {
-    const failure = this.transitionFailure();
-    return failure === null ? null : describeMutationFailure(failure);
-  });
+
+  /** The failure text of the last rejected transition (explanation + envelope). */
+  protected failureText(failure: ApiError): string {
+    return describeMutationFailure(failure);
+  }
   protected readonly transitionSubmitting = signal(false);
   protected readonly transitionSubmitted = signal(false);
   private readonly transitionPulse = formPulse(this.transitionForm);
@@ -193,7 +194,8 @@ export class ActionsSection {
     return control.invalid && (control.touched || this.transitionSubmitted());
   }
 
-  protected submitTransition(): void {
+  /** The template's submit handler (public for the harness specs). */
+  submitTransition(): void {
     this.transitionSubmitted.set(true);
     const target = this.transitionTarget();
     if (target === null) {
@@ -212,7 +214,7 @@ export class ActionsSection {
       },
       error: (error: unknown) => {
         this.transitionSubmitting.set(false);
-        this.transitionFailure.set(error instanceof ApiError ? error : unknownFailure());
+        this.transitionFailure.set(error instanceof ApiError ? error : unknownFailure(error));
       },
     });
   }
@@ -250,6 +252,6 @@ export class ActionsSection {
 }
 
 /** The non-ApiError fallback (transport/client bug) of the patch path. */
-function unknownFailure(): ApiError {
-  return new ApiError({ code: 'unknown', message: 'Falha ao transicionar a ação. Tente novamente.', requestId: null });
+function unknownFailure(error: unknown): ApiError {
+  return new ApiError({ code: 'unknown', message: `Falha ao transicionar a ação: ${String(error)}`, requestId: null });
 }

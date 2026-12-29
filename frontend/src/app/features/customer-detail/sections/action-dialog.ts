@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, ValidatorFn, Validators } from '@angular/forms';
 
@@ -120,10 +120,9 @@ export class ActionDialog {
   }
 
   /** The failure text of the last rejected submit (explanation + envelope). */
-  protected readonly failureText = computed(() => {
-    const failure = this.failure();
-    return failure === null ? null : describeMutationFailure(failure);
-  });
+  protected failureText(failure: ApiError): string {
+    return describeMutationFailure(failure);
+  }
 
   /** The group-level guard: the suggestion pair is never one-legged. */
   protected suggestionIncomplete(): boolean {
@@ -153,7 +152,11 @@ export class ActionDialog {
     this.closed.emit();
   }
 
-  protected submit(): void {
+  /**
+   * The template's submit handler (public for the harness specs): the body
+   * builder is the gate — a submission it cannot build simply never leaves.
+   */
+  submit(): void {
     this.submitted.set(true);
     const body = buildActionCreateRequest(this.form.value);
     if (body === null) {
@@ -165,7 +168,7 @@ export class ActionDialog {
       next: (detail) => this.created.emit(detail),
       error: (error: unknown) => {
         this.submitting.set(false);
-        this.failure.set(error instanceof ApiError ? error : unknownFailure());
+        this.failure.set(error instanceof ApiError ? error : unknownFailure(error));
       },
     });
   }
@@ -209,6 +212,6 @@ export class ActionDialog {
 }
 
 /** The non-ApiError fallback (transport/client bug) of the submit path. */
-function unknownFailure(): ApiError {
-  return new ApiError({ code: 'unknown', message: 'Falha ao registrar a ação. Tente novamente.', requestId: null });
+function unknownFailure(error: unknown): ApiError {
+  return new ApiError({ code: 'unknown', message: `Falha ao registrar a ação: ${String(error)}`, requestId: null });
 }

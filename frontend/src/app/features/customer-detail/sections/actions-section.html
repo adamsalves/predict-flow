@@ -52,11 +52,7 @@
       </div>
       @if (isHistoryOpen(action)) {
         <div class="cd-action-history" [id]="'cd-history-' + action.id">
-          @if (history().phase === 'loading') {
-            <p class="app-meta" aria-live="polite">Carregando histórico…</p>
-          } @else if (history().phase === 'error') {
-            <p class="cd-field-error" role="alert">Não foi possível carregar o histórico da ação.</p>
-          } @else {
+          @if (history().detail; as detail) {
             <table class="cd-history-grid">
               <caption>Histórico da ação (mais antigo primeiro)</caption>
               <thead>
@@ -68,7 +64,7 @@
                 </tr>
               </thead>
               <tbody>
-                @for (event of history().detail?.events ?? []; track $index) {
+                @for (event of detail.events; track $index) {
                   <tr>
                     <td>{{ eventTypeLabel[event.event_type] }}</td>
                     <td>{{ event.actor }}</td>
@@ -78,6 +74,10 @@
                 }
               </tbody>
             </table>
+          } @else if (history().phase === 'error') {
+            <p class="cd-field-error" role="alert">Não foi possível carregar o histórico da ação.</p>
+          } @else {
+            <p class="app-meta" aria-live="polite">Carregando histórico…</p>
           }
         </div>
       }
@@ -135,8 +135,8 @@
           <p class="cd-field-error" id="td-updated-by-err" role="alert">Informe o autor da transição.</p>
         }
       </div>
-      @if (transitionFailure()) {
-        <p class="cd-dialog-error" role="alert">{{ transitionFailureText() }}</p>
+      @if (transitionFailure(); as failed) {
+        <p class="cd-dialog-error" role="alert">{{ failureText(failed) }}</p>
       }
       @if (transitionSubmitting()) {
         <p class="app-meta" aria-live="polite">Transicionando a ação…</p>

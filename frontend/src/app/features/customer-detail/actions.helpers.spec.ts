@@ -6,9 +6,11 @@ import {
   buildActionPatchRequest,
   buildOutcomeRequest,
   decisionRules,
+  describeMutationFailure,
   mutationErrorExplanation,
   newIdempotencyKey,
   OutcomeFormValue,
+  payloadValueText,
   suggestionPairValidator,
   TransitionFormValue,
   utcFromLocal,
@@ -209,6 +211,24 @@ describe('buildActionCreateRequest', () => {
     expect(buildActionCreateRequest({ ...formValue('direct'), prediction_id: '' })).toBeNull();
     expect(buildActionCreateRequest({ ...formValue('direct'), created_by: ' ' })).toBeNull();
   });
+
+  it('trata chaves ausentes do Partial como ausentes (disabled omite o campo)', () => {
+    // O form desabilitado OMITE a chave: o ?? "" cobre o valor ausente.
+    const request = buildActionCreateRequest({
+      prediction_id: '3709131b-0dbd-48b8-8a2b-6895a67ae559',
+      decision: 'direct',
+      created_by: 'analista',
+    });
+    if (request === null) {
+      throw new Error('valid value built null');
+    }
+    expect(request['sla_due_at']).toBeUndefined();
+    const outcome = buildOutcomeRequest({ actual_churn: false, recorded_by: 'analista' }, 1);
+    if (outcome === null) {
+      throw new Error('valid value built null');
+    }
+    expect(outcome['observed_at']).toBeUndefined();
+  });
 });
 
 describe('buildActionPatchRequest (transição de ciclo de vida)', () => {
@@ -283,5 +303,32 @@ describe('mutationErrorExplanation (surfacing honesto dos erros nomeados)', () =
 
   it('deixa o envelope falar sozinho nos códigos desconhecidos', () => {
     expect(mutationErrorExplanation('action_payload_too_large')).toBeNull();
+  });
+});
+
+describe('payloadValueText + describeMutationFailure (payload auditado e falha)', () => {
+  it('renderiza cada tipo de valor do payload honestamente (D13)', () => {
+    expect(payloadValueText(null)).toBe('—');
+    expect(payloadValueText('texto')).toBe('texto');
+    expect(payloadValueText(true)).toBe('sim');
+    expect(payloadValueText(false)).toBe('não');
+    expect(payloadValueText(12)).toBe('12');
+    // Mutante M-payload-json: estruturas (pares from/to) viram JSON — nunca
+    // prosa inventada sobre dados auditados.
+    expect(payloadValueText({ from: 'planned', to: 'done' })).toBe('{"from":"planned","to":"done"}');
+    expect(payloadValueText(['a', 1])).toBe('["a",1]');
+  });
+
+  it('formata a falha mutável: explicação + envelope + request_id', () => {
+    const named = describeMutationFailure({
+      code: 'outcome_window_not_mature',
+      message: 'prospective negative outcome requires a mature outcome window',
+      requestId: 'req-1',
+    });
+    expect(named).toContain('janela de observação termina');
+    expect(named).toContain('requires a mature outcome window (código outcome_window_not_mature)');
+    expect(named).toContain('request_id req-1');
+    // Código desconhecido: só o envelope + código; sem request_id some a fila.
+    expect(describeMutationFailure({ code: 'weird', message: 'boom', requestId: null })).toBe('boom (código weird)');
   });
 });

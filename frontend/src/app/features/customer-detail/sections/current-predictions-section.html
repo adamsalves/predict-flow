@@ -65,8 +65,8 @@
           <p class="cd-field-error" id="od-recorded-by-err" role="alert">Informe o autor do registro.</p>
         }
       </div>
-      @if (outcomeFailure()) {
-        <p class="cd-dialog-error" role="alert">{{ outcomeFailureText() }}</p>
+      @if (outcomeFailure(); as failed) {
+        <p class="cd-dialog-error" role="alert">{{ failureText(failed) }}</p>
       }
       @if (outcomeSubmitting()) {
         <p class="app-meta" aria-live="polite">Registrando o outcome…</p>

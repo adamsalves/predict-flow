@@ -79,7 +79,8 @@ export class DialogTrap implements AfterViewInit, OnDestroy {
     }
     if (!event.shiftKey && active === last) {
       event.preventDefault();
-      first?.focus();
+      // active === last implies a non-empty focusable list: first exists.
+      first.focus();
     }
   }
 }

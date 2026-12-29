@@ -176,8 +176,8 @@
         }
       </div>
 
-      @if (failure()) {
-        <p class="cd-dialog-error" role="alert">{{ failureText() }}</p>
+      @if (failure(); as failed) {
+        <p class="cd-dialog-error" role="alert">{{ failureText(failed) }}</p>
       }
       @if (submitting()) {
         <p class="app-meta cd-submitting" aria-live="polite">Registrando a ação…</p>

@@ -3,6 +3,7 @@ import type { components } from '../../../types/api-schema';
 type ActionDecision = components['schemas']['ActionDecision'];
 type ActionStatus = components['schemas']['ActionStatus'];
 type ActionType = components['schemas']['ActionType'];
+type JsonValue = components['schemas']['JsonValue'];
 type RetentionActionCreateRequest = components['schemas']['RetentionActionCreateRequest'];
 type RetentionActionPatchRequest = components['schemas']['RetentionActionPatchRequest'];
 type OutcomePatchRequest = components['schemas']['OutcomePatchRequest'];
@@ -142,11 +143,11 @@ export function newIdempotencyKey(): string {
  * instead of being silently dropped or 422'd.
  */
 export const suggestionPairValidator = (value: {
-  suggestion_source: string | null;
-  suggested_action_type: ActionType | '' | null;
+  suggestion_source?: string | null;
+  suggested_action_type?: ActionType | '' | null;
 }): { suggestion_incomplete: true } | null => {
   const hasSource = (value.suggestion_source ?? '').trim() !== '';
-  const hasType = value.suggested_action_type !== '' && value.suggested_action_type !== null;
+  const hasType = value.suggested_action_type !== '' && value.suggested_action_type !== null && value.suggested_action_type !== undefined;
   if (hasSource !== hasType) {
     return { suggestion_incomplete: true };
   }
@@ -286,4 +287,37 @@ export function mutationErrorExplanation(code: string): string | null {
     default:
       return null;
   }
+}
+
+/** One audited payload value rendered honestly (D13): the payload speaks. */
+export function payloadValueText(value: JsonValue): string {
+  if (value === null) {
+    return '—';
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (typeof value === 'boolean') {
+    return value ? 'sim' : 'não';
+  }
+  if (typeof value === 'number') {
+    return String(value);
+  }
+  // Arrays and nested objects (the from/to pairs of an updated event) render
+  // as JSON: no invented prose over audited data.
+  return JSON.stringify(value);
+}
+
+/** The full pt-BR text of one mutation failure: explanation + envelope + id. */
+export function describeMutationFailure(failure: {
+  code: string;
+  message: string;
+  requestId: string | null;
+}): string {
+  const explanation = mutationErrorExplanation(failure.code);
+  const parts = explanation === null ? [`${failure.message} (código ${failure.code})`] : [explanation, `${failure.message} (código ${failure.code})`];
+  if (failure.requestId !== null) {
+    parts.push(`request_id ${failure.requestId}`);
+  }
+  return parts.join(' — ');
 }

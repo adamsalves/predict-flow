@@ -3,13 +3,17 @@
   <span class="app-count">{{ actions().length }}</span>
 </h2>
 
+@if (predictions().length > 0) {
+  <button type="button" class="app-btn app-btn-primary" (click)="openCreate()">Registrar ação</button>
+}
+
 @if (actions().length > 0) {
   @for (action of actions(); track action.id) {
     <div class="app-card cd-action-card">
       <div class="cd-action-head">
         <span class="cd-action-what">{{ typeLabel(action) ?? 'Ação' }}</span>
         <app-ui-badge [label]="decisionLabel(action)" tone="slate" />
-        @if (statusLabel(action); as status) {
+        @if (statusLabelOf(action); as status) {
           <app-ui-badge [label]="status.label" [tone]="status.tone" />
         }
         <span class="app-meta cd-action-version">v{{ action.version }}</span>
@@ -32,10 +36,123 @@
         <dt>sugestão</dt>
         <dd>{{ suggestionLabel(action) ?? '—' }}</dd>
       </dl>
+      <div class="cd-action-foot">
+        @if (action.status === 'planned') {
+          <button type="button" class="app-btn app-btn-sm" (click)="openTransition(action)">Transicionar</button>
+        }
+        <button
+          type="button"
+          class="app-btn app-btn-sm"
+          [attr.aria-expanded]="isHistoryOpen(action)"
+          [attr.aria-controls]="'cd-history-' + action.id"
+          (click)="toggleHistory(action)"
+        >
+          Histórico
+        </button>
+      </div>
+      @if (isHistoryOpen(action)) {
+        <div class="cd-action-history" [id]="'cd-history-' + action.id">
+          @if (history().phase === 'loading') {
+            <p class="app-meta" aria-live="polite">Carregando histórico…</p>
+          } @else if (history().phase === 'error') {
+            <p class="cd-field-error" role="alert">Não foi possível carregar o histórico da ação.</p>
+          } @else {
+            <table class="cd-history-grid">
+              <caption>Histórico da ação (mais antigo primeiro)</caption>
+              <thead>
+                <tr>
+                  <th scope="col">evento</th>
+                  <th scope="col">autor</th>
+                  <th scope="col">quando</th>
+                  <th scope="col">payload auditado</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (event of history().detail?.events ?? []; track $index) {
+                  <tr>
+                    <td>{{ eventTypeLabel[event.event_type] }}</td>
+                    <td>{{ event.actor }}</td>
+                    <td>{{ fmt.dateTime(event.created_at) }}</td>
+                    <td><code class="app-mono">{{ payloadText(event.payload) }}</code></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        </div>
+      }
     </div>
   }
 } @else {
   <div class="app-card">
     <p class="app-meta">Nenhuma ação registrada.</p>
   </div>
+}
+
+@if (transitionTarget(); as target) {
+  <div class="app-card cd-transition-form">
+    <h3>Transicionar ação <span class="app-meta">versão carregada v{{ target.version }}</span></h3>
+    <form [formGroup]="transitionForm" (ngSubmit)="submitTransition()">
+      <div class="cd-field">
+        <label for="td-status">Novo status</label>
+        <select
+          id="td-status"
+          formControlName="status"
+          [attr.aria-invalid]="showTransitionError('status') || null"
+          [attr.aria-describedby]="showTransitionError('status') ? 'td-status-err' : null"
+        >
+          <option value="">— escolha —</option>
+          @for (status of transitionStatuses; track status) {
+            <option [value]="status">{{ statusLabels[status].label }}</option>
+          }
+        </select>
+        @if (showTransitionError('status')) {
+          <p class="cd-field-error" id="td-status-err" role="alert">Escolha o novo status.</p>
+        }
+      </div>
+      <div class="cd-field">
+        <label for="td-reason">{{ transitionReasonRequired() ? 'Motivo do status (obrigatório)' : 'Motivo do status' }}</label>
+        <textarea
+          id="td-reason"
+          formControlName="status_reason"
+          [attr.aria-invalid]="showTransitionError('status_reason') || null"
+          [attr.aria-describedby]="showTransitionError('status_reason') ? 'td-reason-err' : null"
+        ></textarea>
+        @if (showTransitionError('status_reason')) {
+          <p class="cd-field-error" id="td-reason-err" role="alert">Cancelar ou marcar falha exige o motivo.</p>
+        }
+      </div>
+      <div class="cd-field">
+        <label for="td-updated-by">Atualizado por</label>
+        <input
+          id="td-updated-by"
+          type="text"
+          formControlName="updated_by"
+          [attr.aria-invalid]="showTransitionError('updated_by') || null"
+          [attr.aria-describedby]="showTransitionError('updated_by') ? 'td-updated-by-err' : null"
+        />
+        @if (showTransitionError('updated_by')) {
+          <p class="cd-field-error" id="td-updated-by-err" role="alert">Informe o autor da transição.</p>
+        }
+      </div>
+      @if (transitionFailure()) {
+        <p class="cd-dialog-error" role="alert">{{ transitionFailureText() }}</p>
+      }
+      @if (transitionSubmitting()) {
+        <p class="app-meta" aria-live="polite">Transicionando a ação…</p>
+      }
+      <div class="cd-dialog-actions">
+        <button type="button" class="app-btn" (click)="closeTransition()">Cancelar</button>
+        <button type="submit" class="app-btn app-btn-primary" [disabled]="!transitionCanSubmit()">Transicionar</button>
+      </div>
+    </form>
+  </div>
+}
+
+@if (createOpen()) {
+  <app-action-dialog
+    [predictions]="predictions()"
+    (closed)="closeCreate()"
+    (created)="onCreated()"
+  />
 }

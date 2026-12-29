@@ -214,6 +214,13 @@ export class ActionsSection {
     this.api.patchAction(target.id, body, newIdempotencyKey()).subscribe({
       next: () => {
         this.closeTransition();
+        // An open expander for the transitioned action still shows the OLD
+        // append-only events: re-fetch the detail so the fresh state lands
+        // without a manual toggle. The id guard inside fetchHistory already
+        // discards a late answer for an expander closed meanwhile.
+        if (this.history().id === target.id) {
+          this.fetchHistory(target.id);
+        }
         this.changed.emit();
       },
       error: (error: unknown) => {
@@ -240,15 +247,20 @@ export class ActionsSection {
       return;
     }
     this.history.set({ id: action.id, phase: 'loading', detail: null });
-    this.api.getAction(action.id).subscribe({
+    this.fetchHistory(action.id);
+  }
+
+  /** Loads the detail into the expander (an id-guard drops late answers). */
+  private fetchHistory(actionId: string): void {
+    this.api.getAction(actionId).subscribe({
       next: (detail) => {
-        if (this.history().id === action.id) {
-          this.history.set({ id: action.id, phase: 'ready', detail });
+        if (this.history().id === actionId) {
+          this.history.set({ id: actionId, phase: 'ready', detail });
         }
       },
       error: () => {
-        if (this.history().id === action.id) {
-          this.history.set({ id: action.id, phase: 'error', detail: null });
+        if (this.history().id === actionId) {
+          this.history.set({ id: actionId, phase: 'error', detail: null });
         }
       },
     });

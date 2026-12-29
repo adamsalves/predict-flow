@@ -120,6 +120,12 @@ function storedDetail(): RetentionActionDetail {
   };
 }
 
+/** The detail right after creation: only the created event (no transition yet). */
+function createdOnlyDetail(): RetentionActionDetail {
+  const detail = storedDetail();
+  return { ...detail, events: detail.events.slice(0, 1) };
+}
+
 function setup(
   actions: RetentionActionSummary[],
   predictions: PredictionSummary[] = [],
@@ -444,6 +450,45 @@ describe('ActionsSection (PR 2: registrar, transicionar, histórico)', () => {
     expect((second.request.body as { expected_version: number })['expected_version']).toBe(2);
     second.flush(storedDetail());
     harness.fixture.detectChanges();
+    harness.controller.verify();
+  });
+
+  it('re-fetches the open expander detail after a transition succeeds', () => {
+    const harness = setup([action({ status: 'planned' })]);
+    // Abre o expander da ação X: o detail inicial só tem a CRIAÇÃO.
+    Array.from(harness.el.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent?.trim() === 'Histórico')
+      ?.click();
+    harness.fixture.detectChanges();
+    const load = harness.controller.expectOne(`/api/v1/actions/${ACTION_ID}`);
+    load.flush(createdOnlyDetail());
+    harness.fixture.detectChanges();
+    const initial = harness.el.querySelectorAll('.cd-history-grid tbody tr');
+    expect(initial).toHaveLength(1);
+    expect(initial[0].textContent).not.toContain('Mudança de status');
+    // Transiciona a MESMA ação do expander aberto: PATCH com sucesso.
+    Array.from(harness.el.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent === 'Transicionar')
+      ?.click();
+    harness.fixture.detectChanges();
+    fillTransition(harness, { status: 'done', updatedBy: 'analista' });
+    harness.el.querySelector<HTMLButtonElement>('.cd-transition-form button[type="submit"]')?.click();
+    const patch = harness.controller.expectOne(`/api/v1/actions/${ACTION_ID}`);
+    patch.flush(storedDetail());
+    harness.fixture.detectChanges();
+    expect(harness.el.querySelector('.cd-transition-form')).toBeNull();
+    // Mutante M-history-after-transition: um sucesso de transição que deixa
+    // o expander aberto com eventos velhos esconde a mudança no append-only
+    // — o detail é RE-BUSCADO (expectOne da rota do detail) e o estado novo
+    // (status_changed) renderiza.
+    const refetch = harness.controller.expectOne(`/api/v1/actions/${ACTION_ID}`);
+    expect(refetch.request.method).toBe('GET');
+    refetch.flush(storedDetail());
+    harness.fixture.detectChanges();
+    const refreshed = harness.el.querySelectorAll('.cd-history-grid tbody tr');
+    expect(refreshed).toHaveLength(2);
+    expect(refreshed[1].textContent).toContain('Mudança de status');
+    expect(refreshed[1].textContent).toContain('status: done');
     harness.controller.verify();
   });
 

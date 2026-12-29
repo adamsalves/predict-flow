@@ -1,30 +1,5 @@
-/* Epoch comparison modal (issue #25). */
-
-.cd-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  background: rgba(2, 6, 23, 0.55);
-  display: grid;
-  place-items: center;
-  padding: 20px;
-}
-
-.cd-dialog {
-  background: var(--app-surface-card);
-  border: 1px solid var(--app-surface-border);
-  border-radius: 10px;
-  width: min(680px, 100%);
-  max-height: 88vh;
-  overflow: auto;
-  padding: 20px 22px;
-  box-shadow: 0 24px 60px rgba(2, 6, 23, 0.35);
-}
-
-.cd-dialog h2 {
-  margin: 0 0 4px;
-  font-size: 1.05rem;
-}
+/* Epoch comparison content (issue #25): the overlay/dialog shell lives in
+   the shared dialog.css (A8) — this file keeps only the diff table. */
 
 .cd-cmp-grid {
   width: 100%;
@@ -73,10 +48,4 @@
 .cd-cmp-error {
   margin-top: 10px;
   color: var(--app-status-warning);
-}
-
-.cd-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 16px;
 }

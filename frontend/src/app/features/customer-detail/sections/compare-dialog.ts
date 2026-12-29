@@ -1,11 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
-  OnDestroy,
-  afterNextRender,
   computed,
-  inject,
   input,
   output,
 } from '@angular/core';
@@ -14,6 +10,7 @@ import { CompareRow, canCompareEpochs, compareEpochs } from '../compare.helpers'
 import { formatDateTime, formatPct } from '../format';
 import { ORIGIN_LABEL } from '../labels';
 import { TimelineEntryView } from '../timeline.types';
+import { DialogTrap } from '../ui/dialog-trap';
 
 /** Either the diff table or the honest impossibility message (ADR-0018). */
 interface CompareState {
@@ -29,68 +26,22 @@ interface CompareState {
  * feature across the union of both top-k lists with the signed Δ. Epochs
  * with different methods/units (or without factors) render the honest
  * impossibility message instead of a table. Escape and the close button
- * both dismiss; the dialog takes focus on open, Tab/Shift+Tab wrap inside
- * it and focus returns to the opener on close (A8 review finding).
+ * both dismiss; the DialogTrap directive (A8) owns focus capture, the Tab
+ * wrap and the focus restore on close.
  */
 @Component({
   selector: 'app-compare-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [DialogTrap],
   templateUrl: './compare-dialog.html',
-  styleUrl: './compare-dialog.css',
+  styleUrls: ['dialog.css', './compare-dialog.css'],
 })
-export class CompareDialog implements OnDestroy {
+export class CompareDialog {
   readonly epochA = input.required<TimelineEntryView>();
   readonly epochB = input.required<TimelineEntryView>();
   readonly closed = output<void>();
 
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  /** The element focus returns to when the dialog closes (the opener). */
-  private restoreTo: HTMLElement | null = null;
-
   protected readonly fmt = { dateTime: formatDateTime, pct: formatPct };
-
-  constructor() {
-    afterNextRender(() => {
-      // Focus trap: whoever held focus before the dialog opened gets it
-      // back on close; the dialog itself takes focus on open (keyboard
-      // entry point).
-      const active = document.activeElement;
-      this.restoreTo = active instanceof HTMLElement ? active : null;
-      this.host.nativeElement.querySelector<HTMLElement>('.cd-dialog')?.focus();
-    });
-  }
-
-  ngOnDestroy(): void {
-    // Focusing a detached element is a no-op per the HTML spec: if the
-    // whole page already left the DOM there is nothing worth restoring.
-    this.restoreTo?.focus();
-  }
-
-  /**
-   * Keyboard trap (WCAG 2.1.2): Tab and Shift+Tab wrap inside the dialog
-   * instead of escaping to the page behind the overlay. The template binds
-   * both `keydown.tab` and `keydown.shift.tab` — Angular matches key
-   * bindings exactly (Shift+Tab does not fire the bare binding).
-   */
-  protected trapTab(event: KeyboardEvent): void {
-    const focusables = Array.from(
-      this.host.nativeElement.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    );
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    const active = document.activeElement;
-    if (event.shiftKey && (active === first || active === this.host.nativeElement.querySelector('.cd-dialog'))) {
-      event.preventDefault();
-      last?.focus();
-      return;
-    }
-    if (!event.shiftKey && active === last) {
-      event.preventDefault();
-      first?.focus();
-    }
-  }
 
   protected readonly originLabel = (origin: TimelineEntryView['data_origin']): { label: string; tone: string } =>
     ORIGIN_LABEL[origin];

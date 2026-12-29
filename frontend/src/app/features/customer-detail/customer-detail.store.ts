@@ -97,6 +97,21 @@ export class CustomerDetailStore {
     }
   }
 
+  /**
+   * Silent refresh after a successful mutation (issue #25 PR 2): re-issues
+   * the detail request KEEPING the rendered detail (no skeleton flash, no
+   * focus loss) while `discardStale` cancels any pending load and only the
+   * newest answer lands. Versions stay fresh for the next
+   * `expected_version`, and a failed refresh still moves the store to the
+   * honest error phase.
+   */
+  refresh(): void {
+    const ext = this.currentExtSignal();
+    if (ext !== null) {
+      this.loadRequests.next(ext);
+    }
+  }
+
   private registerError(error: unknown): void {
     this.stateSignal.set({
       phase: 'error',

@@ -188,3 +188,54 @@ describe('CustomerDetailStore (non-envelope failures)', () => {
     expect(requestedTimeline).toBe(TIMELINE_PAGE_SIZE);
   });
 });
+
+describe('CustomerDetailStore (refresh pós-mutação, PR 2)', () => {
+  let store: CustomerDetailStore;
+  let controller: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([apiErrorInterceptor])),
+        provideHttpClientTesting(),
+      ],
+    });
+    store = TestBed.inject(CustomerDetailStore);
+    controller = TestBed.inject(HttpTestingController);
+  });
+
+  it('re-requests the detail keeping the rendered one until the fresh answer lands', () => {
+    store.load('0003-MKNFE');
+    const first = minimalDetail('0003-MKNFE');
+    first.actions = [];
+    controller.expectOne(detailUrl('0003-MKNFE')).flush(first);
+    expect(store.state()).toEqual({ phase: 'ready', detail: first });
+    // Mutante M-refresh: um refresh que despeja a tela em loading destrói
+    // o foco dos formulários (C8) — o refresh silencioso mantém a fase.
+    store.refresh();
+    expect(store.state()).toEqual({ phase: 'ready', detail: first });
+    controller.expectOne(detailUrl('0003-MKNFE')).flush(minimalDetail('0003-MKNFE'));
+    expect(store.state()).toEqual({ phase: 'ready', detail: minimalDetail('0003-MKNFE') });
+  });
+
+  it('cancels the superseded request and fails honestly when the refresh errors', () => {
+    store.load('0003-MKNFE');
+    controller.expectOne(detailUrl('0003-MKNFE')).flush(minimalDetail('0003-MKNFE'));
+    store.refresh();
+    store.refresh();
+    // The first pending refresh is cancelled by discardStale.
+    const pending = controller.match((req) => req.urlWithParams === detailUrl('0003-MKNFE'));
+    expect(pending.length).toBe(2);
+    expect(pending[0].cancelled).toBe(true);
+    pending[1].flush(
+      { error: { code: 'internal_error', message: 'boom', request_id: 'req-2' } },
+      { status: 500, statusText: 'Internal Server Error' },
+    );
+    expect(store.state().phase).toBe('error');
+  });
+
+  it('refresh without a current customer is a no-op', () => {
+    store.refresh();
+    controller.verify();
+  });
+});

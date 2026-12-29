@@ -1,0 +1,78 @@
+/* Shared shell of the feature's modal dialogs (issue #25, A8): the overlay,
+   the dialog card and the form-field grid every dialog reuses. Each dialog
+   keeps only its own content styles beside this file. */
+
+.cd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(2, 6, 23, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.cd-dialog {
+  background: var(--app-surface-card);
+  border: 1px solid var(--app-surface-border);
+  border-radius: 10px;
+  width: min(680px, 100%);
+  max-height: 88vh;
+  overflow: auto;
+  padding: 20px 22px;
+  box-shadow: 0 24px 60px rgba(2, 6, 23, 0.35);
+}
+
+.cd-dialog h2 {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+}
+
+.cd-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.cd-field {
+  display: grid;
+  gap: 3px;
+  margin-top: 10px;
+}
+
+.cd-field label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--app-text-muted);
+}
+
+.cd-field input,
+.cd-field select,
+.cd-field textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--app-surface-bg, transparent);
+  border: 1px solid var(--app-surface-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.cd-field .app-meta {
+  margin: 0;
+}
+
+.cd-field-error {
+  margin: 0;
+  color: var(--app-status-danger);
+  font-size: 0.75rem;
+}
+
+.cd-dialog-error {
+  margin: 12px 0 0;
+  color: var(--app-status-danger);
+}
+
+.cd-submitting {
+  margin: 10px 0 0;
+}

@@ -1,0 +1,192 @@
+<div class="cd-overlay" appDialogTrap (dialogClosed)="close()">
+  <div class="cd-dialog" role="dialog" aria-modal="true" aria-labelledby="ad-title" tabindex="-1">
+    <h2 id="ad-title">Registrar ação de retenção</h2>
+    <p class="app-meta">
+      Os campos exigidos seguem a decisão (contrato): executável exige tipo e responsável;
+      accepted/adjusted citam a sugestão; rejected exige motivo; direct nunca cita sugestão.
+    </p>
+
+    <form [formGroup]="form" (ngSubmit)="submit()">
+      <div class="cd-field">
+        <label for="ad-prediction">Predição alvo</label>
+        <select
+          id="ad-prediction"
+          formControlName="prediction_id"
+          [attr.aria-invalid]="showError('prediction_id') || null"
+          [attr.aria-describedby]="showError('prediction_id') ? 'ad-prediction-err' : null"
+        >
+          <option value="">— escolha —</option>
+          @for (prediction of predictions(); track prediction.prediction_id) {
+            <option [value]="prediction.prediction_id">{{ predictionLabel(prediction) }}</option>
+          }
+        </select>
+        @if (showError('prediction_id')) {
+          <p class="cd-field-error" id="ad-prediction-err" role="alert">Escolha a predição alvo da ação.</p>
+        }
+      </div>
+
+      <div class="cd-field">
+        <label for="ad-decision">Decisão</label>
+        <select
+          id="ad-decision"
+          formControlName="decision"
+          [attr.aria-invalid]="showError('decision') || null"
+          [attr.aria-describedby]="showError('decision') ? 'ad-decision-err' : null"
+        >
+          <option value="">— escolha —</option>
+          @for (decision of decisions; track decision) {
+            <option [value]="decision">{{ decisionLabel[decision] }}</option>
+          }
+        </select>
+        @if (showError('decision')) {
+          <p class="cd-field-error" id="ad-decision-err" role="alert">Escolha a decisão.</p>
+        }
+      </div>
+
+      @if (rules().allowsAction) {
+        <div class="cd-field">
+          <label for="ad-action-type">Tipo da ação</label>
+          <select
+            id="ad-action-type"
+            formControlName="action_type"
+            [attr.aria-invalid]="showError('action_type') || null"
+            [attr.aria-describedby]="showError('action_type') ? 'ad-action-type-err' : null"
+          >
+            <option value="">— escolha —</option>
+            @for (type of actionTypes; track type) {
+              <option [value]="type">{{ typeLabel[type] }}</option>
+            }
+          </select>
+          @if (showError('action_type')) {
+            <p class="cd-field-error" id="ad-action-type-err" role="alert">Informe o tipo da ação.</p>
+          }
+        </div>
+
+        <div class="cd-field">
+          <label for="ad-owner">Responsável</label>
+          <input
+            id="ad-owner"
+            type="text"
+            formControlName="owner"
+            [attr.aria-invalid]="showError('owner') || null"
+            [attr.aria-describedby]="showError('owner') ? 'ad-owner-err' : null"
+          />
+          @if (showError('owner')) {
+            <p class="cd-field-error" id="ad-owner-err" role="alert">Informe o responsável pela execução.</p>
+          }
+        </div>
+      }
+
+      @if (rules().allowsSuggestion) {
+        <div class="cd-field">
+          <label for="ad-suggestion-source">Fonte da sugestão</label>
+          <input
+            id="ad-suggestion-source"
+            type="text"
+            formControlName="suggestion_source"
+            [attr.aria-invalid]="showError('suggestion_source') || null"
+            [attr.aria-describedby]="showError('suggestion_source') ? 'ad-suggestion-source-err' : null"
+          />
+          @if (showError('suggestion_source')) {
+            <p class="cd-field-error" id="ad-suggestion-source-err" role="alert">Informe a fonte da sugestão.</p>
+          }
+        </div>
+
+        <div class="cd-field">
+          <label for="ad-suggestion-type">Tipo sugerido</label>
+          <select
+            id="ad-suggestion-type"
+            formControlName="suggested_action_type"
+            [attr.aria-invalid]="showError('suggested_action_type') || null"
+            [attr.aria-describedby]="showError('suggested_action_type') ? 'ad-suggestion-type-err' : null"
+          >
+            <option value="">— escolha —</option>
+            @for (type of actionTypes; track type) {
+              <option [value]="type">{{ typeLabel[type] }}</option>
+            }
+          </select>
+          @if (showError('suggested_action_type')) {
+            <p class="cd-field-error" id="ad-suggestion-type-err" role="alert">Informe o tipo sugerido.</p>
+          }
+          @if (suggestionIncomplete()) {
+            <p class="cd-field-error" id="ad-suggestion-pair-err" role="alert">
+              Fonte e tipo da sugestão vão juntos (o par é indivisível no contrato).
+            </p>
+          }
+        </div>
+      }
+
+      <div class="cd-field">
+        <label for="ad-reason">{{ rules().requiresReason ? 'Motivo da rejeição (obrigatório)' : 'Motivo' }}</label>
+        <textarea
+          id="ad-reason"
+          formControlName="decision_reason"
+          [attr.aria-invalid]="showError('decision_reason') || null"
+          [attr.aria-describedby]="showError('decision_reason') ? 'ad-reason-err' : null"
+        ></textarea>
+        @if (showError('decision_reason')) {
+          <p class="cd-field-error" id="ad-reason-err" role="alert">
+            {{ rules().requiresReason ? 'Rejeitar exige o motivo.' : 'Remova o motivo em branco ou escreva o texto.' }}
+          </p>
+        }
+      </div>
+
+      <div class="cd-field">
+        <label for="ad-sla">Prazo (SLA)</label>
+        <input id="ad-sla" type="datetime-local" formControlName="sla_due_at" />
+        <p class="app-meta">Opcional; enviado em UTC com offset explícito.</p>
+      </div>
+
+      <div class="cd-field">
+        <label for="ad-eligibility">Elegibilidade</label>
+        <input id="ad-eligibility" type="text" formControlName="eligibility" />
+      </div>
+
+      <div class="cd-field">
+        <label for="ad-cost">Custo estimado</label>
+        <input
+          id="ad-cost"
+          type="text"
+          formControlName="estimated_cost"
+          [attr.aria-invalid]="showError('estimated_cost') || null"
+          [attr.aria-describedby]="showError('estimated_cost') ? 'ad-cost-err' : null"
+        />
+        <p class="app-meta">Opcional; vai como texto (use ponto decimal, ex.: 89.50).</p>
+        @if (showError('estimated_cost')) {
+          <p class="cd-field-error" id="ad-cost-err" role="alert">Use números com ponto decimal (ex.: 89.50).</p>
+        }
+      </div>
+
+      <div class="cd-field">
+        <label for="ad-notes">Notas</label>
+        <textarea id="ad-notes" formControlName="notes"></textarea>
+      </div>
+
+      <div class="cd-field">
+        <label for="ad-created-by">Registrado por</label>
+        <input
+          id="ad-created-by"
+          type="text"
+          formControlName="created_by"
+          [attr.aria-invalid]="showError('created_by') || null"
+          [attr.aria-describedby]="showError('created_by') ? 'ad-created-by-err' : null"
+        />
+        @if (showError('created_by')) {
+          <p class="cd-field-error" id="ad-created-by-err" role="alert">Informe o autor do registro.</p>
+        }
+      </div>
+
+      @if (failure(); as failed) {
+        <p class="cd-dialog-error" role="alert">{{ failureText(failed) }}</p>
+      }
+      @if (submitting()) {
+        <p class="app-meta cd-submitting" aria-live="polite">Registrando a ação…</p>
+      }
+
+      <div class="cd-dialog-actions">
+        <button type="button" class="app-btn" (click)="close()">Cancelar</button>
+        <button type="submit" class="app-btn app-btn-primary" [disabled]="!canSubmit()">Registrar ação</button>
+      </div>
+    </form>
+  </div>
+</div>

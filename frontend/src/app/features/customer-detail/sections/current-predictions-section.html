@@ -7,6 +7,7 @@
       [prediction]="prediction"
       [factors]="factorsOf(prediction)"
       [window]="windowOf(prediction)"
+      (outcomeRequested)="openOutcome(prediction)"
     />
   }
 } @else {
@@ -16,5 +17,63 @@
       Este cliente não entrou em nenhum lote de pontuação. Ele aparece na visão 360
       quando houver predição vigente.
     </p>
+  </div>
+}
+
+@if (outcomeTarget(); as target) {
+  <div class="app-card cd-outcome-form">
+    <h3>Registrar outcome</h3>
+    <p class="app-meta">
+      Alvo: {{ outcomeLabel(target) }} · versão carregada v{{ target.outcome.outcome_version }}
+      @if (outcomeWindowEnd(); as windowEnd) {
+        · janela termina em {{ fmt.dateTime(windowEnd) }}
+      }
+    </p>
+    <form [formGroup]="outcomeForm" (ngSubmit)="submitOutcome()">
+      <div class="cd-field">
+        <label for="od-churn">Polaridade observada</label>
+        <select
+          id="od-churn"
+          formControlName="actual_churn"
+          [attr.aria-invalid]="showOutcomeError('actual_churn') || null"
+          [attr.aria-describedby]="showOutcomeError('actual_churn') ? 'od-churn-err' : null"
+        >
+          <option [ngValue]="''">— escolha —</option>
+          <option [ngValue]="true">churn observado (o cliente saiu)</option>
+          <option [ngValue]="false">não churn observado (o cliente ficou)</option>
+        </select>
+        @if (showOutcomeError('actual_churn')) {
+          <p class="cd-field-error" id="od-churn-err" role="alert">Escolha a polaridade observada.</p>
+        }
+      </div>
+      <div class="cd-field">
+        <label for="od-observed">Observado em</label>
+        <input id="od-observed" type="datetime-local" formControlName="observed_at" />
+        <p class="app-meta">Opcional; enviado em UTC com offset explícito.</p>
+      </div>
+      <div class="cd-field">
+        <label for="od-recorded-by">Registrado por</label>
+        <input
+          id="od-recorded-by"
+          type="text"
+          formControlName="recorded_by"
+          [attr.aria-invalid]="showOutcomeError('recorded_by') || null"
+          [attr.aria-describedby]="showOutcomeError('recorded_by') ? 'od-recorded-by-err' : null"
+        />
+        @if (showOutcomeError('recorded_by')) {
+          <p class="cd-field-error" id="od-recorded-by-err" role="alert">Informe o autor do registro.</p>
+        }
+      </div>
+      @if (outcomeFailure(); as failed) {
+        <p class="cd-dialog-error" role="alert">{{ failureText(failed) }}</p>
+      }
+      @if (outcomeSubmitting()) {
+        <p class="app-meta" aria-live="polite">Registrando o outcome…</p>
+      }
+      <div class="cd-dialog-actions">
+        <button type="button" class="app-btn" (click)="closeOutcome()">Cancelar</button>
+        <button type="submit" class="app-btn app-btn-primary" [disabled]="!outcomeCanSubmit()">Registrar outcome</button>
+      </div>
+    </form>
   </div>
 }

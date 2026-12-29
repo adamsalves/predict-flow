@@ -4,6 +4,7 @@ type DataOrigin = components['schemas']['DataOrigin'];
 type ActionDecision = components['schemas']['ActionDecision'];
 type ActionStatus = components['schemas']['ActionStatus'];
 type ActionType = components['schemas']['ActionType'];
+type ActionEventType = components['schemas']['ActionEventType'];
 
 /** Visual tone of a chip/badge, mapped to the global `.app-badge-*` classes. */
 export type BadgeTone = 'slate' | 'success' | 'warning' | 'danger' | 'info' | 'primary';
@@ -74,6 +75,13 @@ export const ACTION_TYPE_LABEL: Record<ActionType, string> = {
   email: 'E-mail',
   offer_discount: 'Desconto no plano',
   plan_change: 'Troca de plano',
+};
+
+/** pt-BR labels of the append-only history event kinds (total over the enum). */
+export const ACTION_EVENT_TYPE_LABEL: Record<ActionEventType, string> = {
+  created: 'Criação',
+  updated: 'Atualização',
+  status_changed: 'Mudança de status',
 };
 
 /**

@@ -65,6 +65,7 @@
       <app-current-predictions-section
         [predictions]="store.state().detail.current_predictions"
         [epochs]="store.state().detail.timeline"
+        (changed)="store.refresh()"
       />
     </section>
 
@@ -79,7 +80,11 @@
     }
 
     <section id="sec-acoes" data-spy-section tabindex="-1">
-      <app-actions-section [actions]="store.state().detail.actions" />
+      <app-actions-section
+        [actions]="store.state().detail.actions"
+        [predictions]="store.state().detail.current_predictions"
+        (changed)="store.refresh()"
+      />
     </section>
   }
 }

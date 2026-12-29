@@ -203,6 +203,105 @@ describe('CustomerDetailPage (issue #25)', () => {
     controller.verify();
   });
 
+  it('refreshes the store after a successful outcome mutation (PR 2 loop)', async () => {
+    create();
+    controller.expectOne(DETAIL_URL).flush(minimalDetail());
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    // Abre o form de outcome no card da predição vigente.
+    const button = Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find(
+      (candidate) => candidate.textContent?.trim() === 'Registrar outcome',
+    );
+    if (button === undefined) {
+      throw new Error('outcome button missing');
+    }
+    button.click();
+    fixture.detectChanges();
+    const form = el.querySelector('.cd-outcome-form');
+    if (form === null) {
+      throw new Error('outcome form missing');
+    }
+    const polarity = form.querySelector<HTMLSelectElement>('#od-churn');
+    const recordedBy = form.querySelector<HTMLInputElement>('#od-recorded-by');
+    if (polarity === null || recordedBy === null) {
+      throw new Error('outcome fields missing');
+    }
+    // [ngValue] booleana: escolhe a opção cujo id carrega 'true'.
+    const churnOption = Array.from(polarity.options).find((option) => option.value.includes('true'));
+    if (churnOption === undefined) {
+      throw new Error('churn option missing');
+    }
+    polarity.value = churnOption.value;
+    polarity.dispatchEvent(new Event('change'));
+    recordedBy.value = 'analista';
+    recordedBy.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    form.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+    const patch = controller.expectOne(
+      `/api/v1/predictions/3709131b-0dbd-48b8-8a2b-6895a67ae559/outcome`,
+    );
+    expect(patch.request.method).toBe('PATCH');
+    patch.flush(minimalDetail().current_predictions[0]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // Mutante M-page-refresh: sem o (changed) → store.refresh() a listagem
+    // fica com a versão velha (expected_version stale no próximo passo).
+    const refreshReq = controller.expectOne(DETAIL_URL);
+    expect(refreshReq.request.method).toBe('GET');
+    refreshReq.flush(minimalDetail());
+    await fixture.whenStable();
+    fixture.detectChanges();
+    controller.verify();
+  });
+
+  it('refreshes the store after a successful action create through the dialog', async () => {
+    create();
+    controller.expectOne(DETAIL_URL).flush(minimalDetail());
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const button = Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find(
+      (candidate) => candidate.textContent?.trim() === 'Registrar ação',
+    );
+    if (button === undefined) {
+      throw new Error('create button missing');
+    }
+    button.click();
+    fixture.detectChanges();
+    const dialog = el.querySelector('app-action-dialog');
+    if (dialog === null) {
+      throw new Error('dialog missing');
+    }
+    const predictionSelect = dialog.querySelector<HTMLSelectElement>('#ad-prediction');
+    const decisionSelect = dialog.querySelector<HTMLSelectElement>('#ad-decision');
+    const reason = dialog.querySelector<HTMLTextAreaElement>('#ad-reason');
+    const createdBy = dialog.querySelector<HTMLInputElement>('#ad-created-by');
+    if (predictionSelect === null || decisionSelect === null || reason === null || createdBy === null) {
+      throw new Error('dialog fields missing');
+    }
+    predictionSelect.value = '3709131b-0dbd-48b8-8a2b-6895a67ae559';
+    predictionSelect.dispatchEvent(new Event('change'));
+    decisionSelect.value = 'rejected';
+    decisionSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    reason.value = 'sem fita para oferta';
+    reason.dispatchEvent(new Event('input'));
+    createdBy.value = 'analista';
+    createdBy.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    dialog.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+    const post = controller.expectOne('/api/v1/actions');
+    expect(post.request.headers.get('Idempotency-Key')).not.toBeNull();
+    post.flush(minimalDetail().actions[0]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    controller.expectOne(DETAIL_URL).flush(minimalDetail());
+    await fixture.whenStable();
+    fixture.detectChanges();
+    controller.verify();
+  });
+
   it('navigates sections with focus and hides the timeline chip without history', async () => {
     create();
     controller.expectOne(DETAIL_URL).flush(minimalDetail());

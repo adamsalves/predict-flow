@@ -1,4 +1,4 @@
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import type { components } from '../../../../types/api-schema';
 import { formatDateTime } from '../format';
@@ -72,15 +72,17 @@ function setup(inputs: {
   prediction: PredictionSummary;
   factors?: LocalExplanation | null;
   window?: OutcomeWindow | null;
-}): { el: HTMLElement } {
+}): { el: HTMLElement; requested: number[]; fixture: ComponentFixture<PredictionCard> } {
   TestBed.configureTestingModule({ imports: [PredictionCard] });
   const fixture = TestBed.createComponent(PredictionCard);
   fixture.componentRef.setInput('heading', inputs.heading);
   fixture.componentRef.setInput('prediction', inputs.prediction);
   fixture.componentRef.setInput('factors', inputs.factors ?? null);
   fixture.componentRef.setInput('window', inputs.window ?? null);
+  const requested: number[] = [];
+  fixture.componentInstance.outcomeRequested.subscribe(() => requested.push(1));
   fixture.detectChanges();
-  return { el: fixture.nativeElement as HTMLElement };
+  return { el: fixture.nativeElement as HTMLElement, requested, fixture };
 }
 
 describe('PredictionCard (issue #25)', () => {
@@ -183,5 +185,20 @@ describe('PredictionCard (issue #25)', () => {
     });
     expect(el.querySelector('.app-sec-title')?.textContent).toContain('prospectivo (ao vivo)');
     expect(el.querySelector('.app-badge-dot')).not.toBeNull();
+  });
+
+  it('offers the outcome registration and reports it to the section (PR 2)', () => {
+    const { el, requested } = setup({
+      heading: 'Predição vigente',
+      prediction: prediction(),
+    });
+    const button = Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find(
+      (candidate) => candidate.textContent?.trim() === 'Registrar outcome',
+    );
+    if (button === undefined) {
+      throw new Error('outcome button missing');
+    }
+    button.click();
+    expect(requested).toHaveLength(1);
   });
 });

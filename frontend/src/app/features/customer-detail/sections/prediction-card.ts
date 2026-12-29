@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
 import type { components } from '../../../../types/api-schema';
 import { formatDate, formatDateTime, formatPct } from '../format';
@@ -41,6 +41,8 @@ export class PredictionCard {
   readonly factors = input<LocalExplanation | null>(null);
   /** Outcome window of this epoch, or null (historical/backfill rows). */
   readonly window = input<OutcomeWindow | null>(null);
+  /** "Registrar outcome" pressed: the section opens its outcome form. */
+  readonly outcomeRequested = output<void>();
 
   protected readonly fmt = { pct: formatPct, dateTime: formatDateTime, date: formatDate };
 

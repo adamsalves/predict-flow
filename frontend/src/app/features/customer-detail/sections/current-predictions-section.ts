@@ -112,6 +112,10 @@ export class CurrentPredictionsSection {
     this.outcomeForm.reset({ actual_churn: '', observed_at: '', recorded_by: '' });
     this.outcomeSubmitted.set(false);
     this.outcomeFailure.set(null);
+    // A in-flight submitting of a PREVIOUS submission must not leak into the
+    // reopened form: only the error handler releases the signal, so the
+    // reopen is the last chance to unblock the next mutation.
+    this.outcomeSubmitting.set(false);
     this.outcomeTarget.set(prediction);
     this.outcomeWindowEnd.set(this.epochsById().get(prediction.prediction_id)?.outcome_window_end ?? null);
   }

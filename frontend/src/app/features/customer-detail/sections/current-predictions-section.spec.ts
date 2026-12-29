@@ -12,6 +12,7 @@ type PredictionSummary = components['schemas']['PredictionSummary'];
 type CustomerTimelineEntry = components['schemas']['CustomerTimelineEntry'];
 
 const PREDICTION_ID = '3709131b-0dbd-48b8-8a2b-6895a67ae559';
+const SECOND_PREDICTION_ID = '9d1c4e7a-2b3c-4d5e-8f60-000000000002';
 
 function prediction(overrides: Partial<PredictionSummary> = {}): PredictionSummary {
   return {
@@ -102,15 +103,20 @@ function setup(
 }
 
 /** One open outcome form ready to fill (opens through the card button). */
-function openOutcomeForm(harness: {
-  el: HTMLElement;
-  fixture: ComponentFixture<CurrentPredictionsSection>;
-}): HTMLElement {
-  const button = Array.from(harness.el.querySelectorAll<HTMLButtonElement>('button')).find(
+function openOutcomeForm(
+  harness: {
+    el: HTMLElement;
+    fixture: ComponentFixture<CurrentPredictionsSection>;
+  },
+  cardIndex = 0,
+): HTMLElement {
+  // Somente os botões dos cards (o submit do form NÃO está no DOM ainda).
+  const buttons = Array.from(harness.el.querySelectorAll<HTMLButtonElement>('button')).filter(
     (candidate) => candidate.textContent?.trim() === 'Registrar outcome',
   );
+  const button = buttons[cardIndex];
   if (button === undefined) {
-    throw new Error('outcome button missing');
+    throw new Error(`outcome button #${cardIndex} missing`);
   }
   button.click();
   harness.fixture.detectChanges();
@@ -258,6 +264,39 @@ describe('CurrentPredictionsSection (PR 2: registrar outcome)', () => {
     harness.fixture.detectChanges();
     expect(changed).toHaveLength(1);
     expect(harness.el.querySelector('.cd-outcome-form')).toBeNull();
+    harness.controller.verify();
+  });
+
+  it('releases the submitting gate when the outcome form reopens', () => {
+    const harness = setup(
+      [prediction(), prediction({ prediction_id: SECOND_PREDICTION_ID })],
+      [epoch(PREDICTION_ID)],
+    );
+    // 1º registro na predição A: o PATCH sai e o sucesso fecha o form.
+    const firstForm = openOutcomeForm(harness);
+    choosePolarity(harness, 'true');
+    fill(harness, 'od-recorded-by', 'analista');
+    firstForm.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+    const first = harness.controller.expectOne(`/api/v1/predictions/${PREDICTION_ID}/outcome`);
+    first.flush(prediction());
+    harness.fixture.detectChanges();
+    expect(harness.el.querySelector('.cd-outcome-form')).toBeNull();
+    // Reabre o form para a predição B e preenche válido ANTES de assertar o
+    // gate: sem o submitting preso o botão habilita e o 2º PATCH sai.
+    // Mutante M-submit-stuck: o handler de sucesso não reseta o signal (só
+    // o de erro o faz) — reabrir com o sinal preso bloquearia a 2ª mutação
+    // da sessão para sempre (o verify()/expectOne pega a ausência).
+    const secondForm = openOutcomeForm(harness, 1);
+    choosePolarity(harness, 'false');
+    fill(harness, 'od-recorded-by', 'analista');
+    const submit = secondForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(submit?.disabled).toBe(false);
+    submit?.click();
+    const second = harness.controller.expectOne(`/api/v1/predictions/${SECOND_PREDICTION_ID}/outcome`);
+    expect(second.request.method).toBe('PATCH');
+    expect((second.request.body as { expected_version: number })['expected_version']).toBe(1);
+    second.flush(prediction({ prediction_id: SECOND_PREDICTION_ID }));
+    harness.fixture.detectChanges();
     harness.controller.verify();
   });
 

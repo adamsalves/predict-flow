@@ -14,6 +14,7 @@ type RetentionActionDetail = components['schemas']['RetentionActionDetail'];
 
 const PREDICTION_ID = '3709131b-0dbd-48b8-8a2b-6895a67ae559';
 const ACTION_ID = 'ff1654c5-9e58-4e3f-9fab-442628c58a3f';
+const SECOND_ACTION_ID = 'b2a1f6d0-1a2b-4c3d-8e4f-000000000002';
 
 /**
  * The dd/mm/yyyy the HOST timezone renders for an ISO instant (A9 review
@@ -232,6 +233,13 @@ describe('ActionsSection (issue #25 PR 1, read-only)', () => {
 });
 
 describe('ActionsSection (PR 2: registrar, transicionar, histórico)', () => {
+  /** The per-card "Transicionar" buttons in listing order (never the form submit). */
+  function transitionButtons(harness: { el: HTMLElement }): HTMLButtonElement[] {
+    return Array.from(harness.el.querySelectorAll<HTMLButtonElement>('.cd-action-foot button')).filter(
+      (button) => button.textContent === 'Transicionar',
+    );
+  }
+
   function fillTransition(
     harness: { el: HTMLElement; fixture: ComponentFixture<ActionsSection> },
     values: { status?: string; reason?: string; updatedBy?: string },
@@ -395,6 +403,47 @@ describe('ActionsSection (PR 2: registrar, transicionar, histórico)', () => {
     harness.fixture.detectChanges();
     expect(changed).toHaveLength(1);
     expect(harness.el.querySelector('.cd-transition-form')).toBeNull();
+    harness.controller.verify();
+  });
+
+  it('releases the submitting gate when the transition form reopens', () => {
+    const harness = setup([
+      action({ status: 'planned' }),
+      action({ id: SECOND_ACTION_ID, status: 'planned', version: 2 }),
+    ]);
+    // 1ª mutação na ação A: o PATCH sai e o sucesso fecha o form.
+    transitionButtons(harness)[0].click();
+    harness.fixture.detectChanges();
+    fillTransition(harness, { status: 'done', updatedBy: 'analista' });
+    harness.el.querySelector<HTMLButtonElement>('.cd-transition-form button[type="submit"]')?.click();
+    const first = harness.controller.expectOne(`/api/v1/actions/${ACTION_ID}`);
+    first.flush(storedDetail());
+    harness.fixture.detectChanges();
+    expect(harness.el.querySelector('.cd-transition-form')).toBeNull();
+    // Reabre o form para a ação B: o submitting do envio anterior PRECISA
+    // estar liberado. Mutante M-submit-stuck: o handler de sucesso não
+    // reseta o signal (só o de erro o faz) — reabrir com o sinal preso
+    // bloquearia a 2ª mutação da sessão para sempre.
+    transitionButtons(harness)[1].click();
+    harness.fixture.detectChanges();
+    const form = harness.el.querySelector('.cd-transition-form');
+    if (form === null) {
+      throw new Error('transition form missing for the second action');
+    }
+    expect(form.textContent).toContain('v2');
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    // Preenche válido ANTES de assertar o gate: sem o submitting preso o
+    // botão habilita; Mutante M-submit-stuck: o handler de sucesso não
+    // reseta o signal (só o de erro o faz) — reabrir com o sinal preso
+    // bloquearia a 2ª mutação da sessão para sempre.
+    fillTransition(harness, { status: 'done', updatedBy: 'analista' });
+    expect(submit?.disabled).toBe(false);
+    submit?.click();
+    const second = harness.controller.expectOne(`/api/v1/actions/${SECOND_ACTION_ID}`);
+    expect(second.request.method).toBe('PATCH');
+    expect((second.request.body as { expected_version: number })['expected_version']).toBe(2);
+    second.flush(storedDetail());
+    harness.fixture.detectChanges();
     harness.controller.verify();
   });
 

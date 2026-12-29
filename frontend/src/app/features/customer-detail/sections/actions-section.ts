@@ -176,6 +176,10 @@ export class ActionsSection {
     this.transitionForm.reset({ status: '', status_reason: '', updated_by: '' });
     this.transitionSubmitted.set(false);
     this.transitionFailure.set(null);
+    // A in-flight submitting of a PREVIOUS submission must not leak into the
+    // reopened form: only the error handler releases the signal, so the
+    // reopen is the last chance to unblock the next mutation.
+    this.transitionSubmitting.set(false);
     this.transitionTarget.set(action);
   }
 

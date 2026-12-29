@@ -148,7 +148,7 @@ export class ActionsSection {
   }
 
   /** The audited payload of one event, rendered honestly (D13). */
-  protected payloadText(payload: { [key: string]: components['schemas']['JsonValue'] }): string {
+  protected payloadText(payload: Record<string, components['schemas']['JsonValue']>): string {
     return Object.entries(payload)
       .map(([key, value]) => `${key}: ${payloadValueText(value)}`)
       .join('; ');

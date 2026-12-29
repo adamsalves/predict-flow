@@ -306,7 +306,7 @@ describe('CurrentPredictionsSection (PR 2: registrar outcome)', () => {
     // Sem alvo: o guard bloqueia antes de qualquer request.
     harness.fixture.componentInstance.submitOutcome();
     harness.controller.verify();
-    const form = openOutcomeForm(harness);
+    openOutcomeForm(harness);
     // Touch no select vazio e no autor vazio: erros ao vivo nomeados.
     harness.el.querySelector<HTMLSelectElement>('#od-churn')?.dispatchEvent(new Event('blur'));
     harness.el.querySelector<HTMLInputElement>('#od-recorded-by')?.dispatchEvent(new Event('blur'));

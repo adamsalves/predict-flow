@@ -8,6 +8,7 @@ import {
   formatValue,
 } from './format';
 import {
+  ACTION_EVENT_TYPE_LABEL,
   ACTION_TYPE_LABEL,
   bandChip,
   DECISION_LABEL,
@@ -52,6 +53,12 @@ describe('customer-detail labels (issue #25 D8)', () => {
     expect(STATUS_LABEL.cancelled).toEqual({ label: 'Cancelada', tone: 'slate' });
     expect(STATUS_LABEL.failed).toEqual({ label: 'Falhou', tone: 'danger' });
     expect(ACTION_TYPE_LABEL.offer_discount).toBe('Desconto no plano');
+  });
+
+  it('labels every history event kind (PR 2)', () => {
+    expect(ACTION_EVENT_TYPE_LABEL.created).toBe('Criação');
+    expect(ACTION_EVENT_TYPE_LABEL.updated).toBe('Atualização');
+    expect(ACTION_EVENT_TYPE_LABEL.status_changed).toBe('Mudança de status');
   });
 
   it('maps the risk band with tone and renders null/unknown honestly', () => {

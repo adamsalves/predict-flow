@@ -19,7 +19,7 @@ class TrapHost {
   closes = 0;
 }
 
-/** A dialog WITHOUT focusables: the trap still shifts and skips focus. */
+/** A dialog with a shell but NO trap-able focusables: the wrap dispatches nothing. */
 @Component({
   imports: [DialogTrap],
   template: `
@@ -97,15 +97,16 @@ describe('DialogTrap (issue #25 A8, extracted from compare-dialog)', () => {
     fixture.destroy();
   });
 
-  it('opens without an opener (nothing to restore) and skips focus without a shell', () => {
+  it('wraps Tab over a shell without trap-able focusables (no dispatch, nothing throws)', () => {
     TestBed.configureTestingModule({ imports: [EmptyTrapHost] });
     const empty = TestBed.createComponent(EmptyTrapHost);
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
     empty.detectChanges();
-    // No shell matches the selector: focus stays put and nothing throws.
-    // The trap still shifts Tab (empty focusable list: last is undefined).
+    // The shell (the trapFocusSelector target) EXISTS and takes focus on
+    // open; the empty part is the FOCUSABLE list: the wrap prevents the
+    // default but dispatches nowhere (last is undefined) — nothing throws.
     const event = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true, bubbles: true });
     document.getElementById('empty-host')?.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);

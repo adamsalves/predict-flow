@@ -6,15 +6,31 @@ import { Observable, throwError } from 'rxjs';
 import type { components } from '../../../../types/api-schema';
 import { apiErrorInterceptor } from '../../../core/api-error-interceptor';
 import { CustomerDetailService } from '../customer-detail.service';
+import { CustomerDetailStore } from '../customer-detail.store';
 import { ActionsSection } from './actions-section';
 
 type PredictionSummary = components['schemas']['PredictionSummary'];
 type RetentionActionSummary = components['schemas']['RetentionActionSummary'];
 type RetentionActionDetail = components['schemas']['RetentionActionDetail'];
+type CustomerDetail = components['schemas']['CustomerDetail'];
 
 const PREDICTION_ID = '3709131b-0dbd-48b8-8a2b-6895a67ae559';
 const ACTION_ID = 'ff1654c5-9e58-4e3f-9fab-442628c58a3f';
 const SECOND_ACTION_ID = 'b2a1f6d0-1a2b-4c3d-8e4f-000000000002';
+const DETAIL_URL = '/api/v1/customers/0003-MKNFE?timeline_limit=10&actions_limit=10';
+
+/** Minimal typed detail fixture (the store's silent refresh target). */
+function minimalDetail(customerIdExt: string): CustomerDetail {
+  return {
+    customer_id_ext: customerIdExt,
+    created_at: '2026-11-30T14:23:52.975495Z',
+    services: [],
+    current_predictions: [],
+    timeline: [],
+    timeline_total: 0,
+    actions: [],
+  };
+}
 
 /**
  * The dd/mm/yyyy the HOST timezone renders for an ISO instant (A9 review
@@ -489,6 +505,53 @@ describe('ActionsSection (PR 2: registrar, transicionar, histórico)', () => {
     expect(refreshed).toHaveLength(2);
     expect(refreshed[1].textContent).toContain('Mudança de status');
     expect(refreshed[1].textContent).toContain('status: done');
+    harness.controller.verify();
+  });
+
+  it('silently refreshes the store on the concurrency 409 so the reopen starts fresh', () => {
+    const harness = setup([action({ status: 'planned' })]);
+    // O store da feature precisa estar apontando para o cliente: o refresh
+    // silencioso re-emite o DETAIL do cliente carregado.
+    TestBed.inject(CustomerDetailStore).load('0003-MKNFE');
+    harness.controller.expectOne(DETAIL_URL).flush(minimalDetail('0003-MKNFE'));
+    Array.from(harness.el.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent === 'Transicionar')
+      ?.click();
+    harness.fixture.detectChanges();
+    fillTransition(harness, { status: 'done', updatedBy: 'analista' });
+    harness.el.querySelector<HTMLButtonElement>('.cd-transition-form button[type="submit"]')?.click();
+    const patch = harness.controller.expectOne(`/api/v1/actions/${ACTION_ID}`);
+    patch.flush(
+      { error: { code: 'concurrency_conflict', message: 'stale expected_version', request_id: 'req-9' } },
+      { status: 409, statusText: 'Conflict' },
+    );
+    harness.fixture.detectChanges();
+    // Mutante M-conflict-refresh: um 409 de concorrência que não recarrega
+    // o estado condena o usuário ao loop de 409 — a mensagem da UI promete
+    // "feche e reabra para partir da versão atual". O refresh silencioso
+    // bate no DETAIL (sem skeleton: o store mantém o render) e entrega a
+    // versão nova; o 409 de imaturidade NÃO dispara (twin no outcome spec).
+    const refresh = harness.controller.expectOne(DETAIL_URL);
+    refresh.flush(minimalDetail('0003-MKNFE'));
+    harness.fixture.detectChanges();
+    // A página re-renderiza com a versão nova: reabrir e resubmeter parte
+    // da versão atual → 200 (o loop de 409 quebra).
+    harness.fixture.componentRef.setInput(
+      'actions',
+      [action({ status: 'planned', version: 2, updated_by: 'outro-analista' })],
+    );
+    harness.fixture.detectChanges();
+    Array.from(harness.el.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent === 'Transicionar')
+      ?.click();
+    harness.fixture.detectChanges();
+    fillTransition(harness, { status: 'done', updatedBy: 'analista' });
+    harness.el.querySelector<HTMLButtonElement>('.cd-transition-form button[type="submit"]')?.click();
+    const retry = harness.controller.expectOne(`/api/v1/actions/${ACTION_ID}`);
+    expect((retry.request.body as { expected_version: number })['expected_version']).toBe(2);
+    retry.flush(storedDetail());
+    harness.fixture.detectChanges();
+    expect(harness.el.querySelector('.cd-transition-form')).toBeNull();
     harness.controller.verify();
   });
 

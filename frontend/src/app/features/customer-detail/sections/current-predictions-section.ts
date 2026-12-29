@@ -5,6 +5,7 @@ import type { components } from '../../../../types/api-schema';
 import { ApiError } from '../../../core/api-error';
 import { buildOutcomeRequest, describeMutationFailure, newIdempotencyKey } from '../actions.helpers';
 import { CustomerDetailService } from '../customer-detail.service';
+import { CustomerDetailStore } from '../customer-detail.store';
 import { formatDateTime, formatPct } from '../format';
 import { ORIGIN_LABEL } from '../labels';
 import { formPulse } from './form.pulse';
@@ -52,6 +53,8 @@ export class CurrentPredictionsSection {
   readonly changed = output<void>();
 
   private readonly api = inject(CustomerDetailService);
+  /** The feature's own store: silently refreshed on a concurrency 409. */
+  private readonly store = inject(CustomerDetailStore);
 
   protected readonly outcomeTarget = signal<PredictionSummary | null>(null);
   protected readonly outcomeWindowEnd = signal<string | null>(null);
@@ -155,7 +158,16 @@ export class CurrentPredictionsSection {
       },
       error: (error: unknown) => {
         this.outcomeSubmitting.set(false);
-        this.outcomeFailure.set(error instanceof ApiError ? error : unknownFailure(error));
+        const failure = error instanceof ApiError ? error : unknownFailure(error);
+        this.outcomeFailure.set(failure);
+        // A concurrency 409 means the STORED state moved on: silently
+        // refresh the feature store so the reopen starts from the current
+        // version instead of looping 409s. The named immaturity 409 keeps
+        // the loaded version valid — NO refresh for it (the window just
+        // isn't mature yet; the state itself never changed).
+        if (failure.code === 'concurrency_conflict') {
+          this.store.refresh();
+        }
       },
     });
   }

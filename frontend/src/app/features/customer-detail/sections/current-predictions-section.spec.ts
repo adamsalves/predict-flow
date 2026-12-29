@@ -6,13 +6,29 @@ import { Observable, throwError } from 'rxjs';
 import type { components } from '../../../../types/api-schema';
 import { apiErrorInterceptor } from '../../../core/api-error-interceptor';
 import { CustomerDetailService } from '../customer-detail.service';
+import { CustomerDetailStore } from '../customer-detail.store';
 import { CurrentPredictionsSection } from './current-predictions-section';
 
 type PredictionSummary = components['schemas']['PredictionSummary'];
 type CustomerTimelineEntry = components['schemas']['CustomerTimelineEntry'];
+type CustomerDetail = components['schemas']['CustomerDetail'];
 
 const PREDICTION_ID = '3709131b-0dbd-48b8-8a2b-6895a67ae559';
 const SECOND_PREDICTION_ID = '9d1c4e7a-2b3c-4d5e-8f60-000000000002';
+const DETAIL_URL = '/api/v1/customers/0003-MKNFE?timeline_limit=10&actions_limit=10';
+
+/** Minimal typed detail fixture (the store's silent refresh target). */
+function minimalDetail(customerIdExt: string): CustomerDetail {
+  return {
+    customer_id_ext: customerIdExt,
+    created_at: '2026-11-30T14:23:52.975495Z',
+    services: [],
+    current_predictions: [],
+    timeline: [],
+    timeline_total: 0,
+    actions: [],
+  };
+}
 
 function prediction(overrides: Partial<PredictionSummary> = {}): PredictionSummary {
   return {
@@ -302,6 +318,11 @@ describe('CurrentPredictionsSection (PR 2: registrar outcome)', () => {
 
   it('surfaces the named immaturity 409 with the clear explanation', () => {
     const harness = setup([prediction()], [epoch(PREDICTION_ID)]);
+    // O store precisa estar carregado para o twin ser honesto: se um 409 de
+    // imaturidade disparasse o refresh, UM request de detail sairia e o
+    // verify() do fim pegaria (mutante M-conflict-refresh invertido).
+    TestBed.inject(CustomerDetailStore).load('0003-MKNFE');
+    harness.controller.expectOne(DETAIL_URL).flush(minimalDetail('0003-MKNFE'));
     const form = openOutcomeForm(harness);
     choosePolarity(harness, 'false');
     fill(harness, 'od-recorded-by', 'analista');
@@ -325,6 +346,47 @@ describe('CurrentPredictionsSection (PR 2: registrar outcome)', () => {
     expect(alert?.textContent).toContain('janela de observação termina');
     expect(alert?.textContent).toContain('req-11');
     expect(harness.el.querySelector('.cd-outcome-form')).not.toBeNull();
+    // A versão segue válida na imaturidade: NENHUM refresh sai (a última
+    // coisa no controller segue sendo o PATCH já flushado).
+    harness.controller.verify();
+  });
+
+  it('silently refreshes the store on the concurrency 409 so the reopen starts fresh', () => {
+    const harness = setup([prediction()], [epoch(PREDICTION_ID)]);
+    TestBed.inject(CustomerDetailStore).load('0003-MKNFE');
+    harness.controller.expectOne(DETAIL_URL).flush(minimalDetail('0003-MKNFE'));
+    const form = openOutcomeForm(harness);
+    choosePolarity(harness, 'true');
+    fill(harness, 'od-recorded-by', 'analista');
+    form.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+    const patch = harness.controller.expectOne(`/api/v1/predictions/${PREDICTION_ID}/outcome`);
+    patch.flush(
+      { error: { code: 'concurrency_conflict', message: 'stale outcome_version', request_id: 'req-12' } },
+      { status: 409, statusText: 'Conflict' },
+    );
+    harness.fixture.detectChanges();
+    // Mutante M-conflict-refresh: um 409 de concorrência que não recarrega
+    // o estado condena o usuário ao loop de 409 — o refresh silencioso
+    // bate no DETAIL (sem skeleton) e entrega a versão nova do outcome.
+    const refresh = harness.controller.expectOne(DETAIL_URL);
+    refresh.flush(minimalDetail('0003-MKNFE'));
+    harness.fixture.detectChanges();
+    // A página re-renderiza com a versão nova: reabrir e resubmeter parte
+    // da versão atual → 200 (o loop de 409 quebra).
+    harness.fixture.componentRef.setInput(
+      'predictions',
+      [prediction({ outcome: { ...prediction().outcome, outcome_version: 2 } })],
+    );
+    harness.fixture.detectChanges();
+    const reopened = openOutcomeForm(harness);
+    choosePolarity(harness, 'true');
+    fill(harness, 'od-recorded-by', 'analista');
+    reopened.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
+    const retry = harness.controller.expectOne(`/api/v1/predictions/${PREDICTION_ID}/outcome`);
+    expect((retry.request.body as { expected_version: number })['expected_version']).toBe(2);
+    retry.flush(prediction());
+    harness.fixture.detectChanges();
+    expect(harness.el.querySelector('.cd-outcome-form')).toBeNull();
     harness.controller.verify();
   });
 

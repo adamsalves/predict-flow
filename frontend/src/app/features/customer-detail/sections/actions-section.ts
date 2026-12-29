@@ -11,6 +11,7 @@ import {
   payloadValueText,
 } from '../actions.helpers';
 import { CustomerDetailService } from '../customer-detail.service';
+import { CustomerDetailStore } from '../customer-detail.store';
 import { formatCost, formatDateTime } from '../format';
 import { ACTION_EVENT_TYPE_LABEL, ACTION_TYPE_LABEL, DECISION_LABEL, STATUS_LABEL } from '../labels';
 import { UiBadge } from '../ui/badge';
@@ -67,6 +68,8 @@ export class ActionsSection {
   readonly changed = output<void>();
 
   private readonly api = inject(CustomerDetailService);
+  /** The feature's own store: silently refreshed on a concurrency 409. */
+  private readonly store = inject(CustomerDetailStore);
 
   protected readonly transitionStatuses = TRANSITION_STATUSES;
   protected readonly statusLabels = STATUS_LABEL;
@@ -225,7 +228,16 @@ export class ActionsSection {
       },
       error: (error: unknown) => {
         this.transitionSubmitting.set(false);
-        this.transitionFailure.set(error instanceof ApiError ? error : unknownFailure(error));
+        const failure = error instanceof ApiError ? error : unknownFailure(error);
+        this.transitionFailure.set(failure);
+        // A concurrency 409 means the STORED state moved on: silently
+        // refresh the feature store so the reopen starts from the current
+        // version instead of looping 409s (the rendered message promises
+        // "feche e reabra para partir da versão atual"). Other 409s keep
+        // the loaded version valid — no refresh for them.
+        if (failure.code === 'concurrency_conflict') {
+          this.store.refresh();
+        }
       },
     });
   }

@@ -43,6 +43,7 @@
     "vitest": "^4.0.8"
   },
   "overrides": {
+    "beasties": "^0.5.7",
     "tar": "^8.1.7"
   }
 }

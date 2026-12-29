@@ -433,6 +433,12 @@ describe('ActionsSection (PR 2: registrar, transicionar, histórico)', () => {
     harness.fixture.detectChanges();
     harness.fixture.componentInstance.submitTransition();
     harness.controller.verify();
+    // Só autor preenchido, status vazio: mesmo assim nenhum patch sai —
+    // Mutante M-empty-patch: um builder que inventa status ('done') para o
+    // campo ausente envia um patch que o analista não escolheu.
+    fillTransition(harness, { updatedBy: 'analista' });
+    harness.fixture.componentInstance.submitTransition();
+    harness.controller.verify();
   });
 
   it('shows live transition errors after touch and the in-flight status', () => {
